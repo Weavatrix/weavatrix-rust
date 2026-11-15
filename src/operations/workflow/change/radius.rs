@@ -4,15 +4,25 @@ use blazingly_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use weavatrix_graph::{Graph, Node, NodeKind};
 
-pub(super) fn reverse_hits(
-    graph: &Graph,
-    seed: &Node,
-    depth: usize,
-    max: usize,
-    revision: &str,
-    change: &str,
-    coarse: bool,
-) -> (Vec<Value>, bool) {
+#[derive(Clone, Copy)]
+pub(super) struct Walk<'a> {
+    pub(super) depth: usize,
+    pub(super) max: usize,
+    pub(super) revision: &'a str,
+    pub(super) change: &'a str,
+    pub(super) coarse: bool,
+    pub(super) already: &'a BTreeSet<String>,
+}
+
+pub(super) fn reverse_hits(graph: &Graph, seed: &Node, walk: &Walk<'_>) -> (Vec<Value>, bool) {
+    let Walk {
+        depth,
+        max,
+        revision,
+        change,
+        coarse,
+        already,
+    } = *walk;
     let allowed = graph::coupling_relations();
     let mut visited = BTreeSet::from([seed.id.as_str().to_owned()]);
     let mut queue = VecDeque::from([(seed.id.as_str().to_owned(), 0_usize)]);
@@ -39,23 +49,27 @@ pub(super) fn reverse_hits(
             if matches!(node.kind, NodeKind::Repository | NodeKind::Package) {
                 continue;
             }
-            if hits.len() >= max {
-                capped = true;
-                break;
+            // A node already reported for an earlier seed does not spend the
+            // shared cap. The walk still continues through it.
+            if !already.contains(other) {
+                if hits.len() >= max {
+                    capped = true;
+                    break;
+                }
+                push_hit(
+                    &mut hits,
+                    &Hit {
+                        graph,
+                        node,
+                        seed,
+                        distance: distance + 1,
+                        relation: edge.kind.as_str(),
+                        revision,
+                        change,
+                        coarse,
+                    },
+                );
             }
-            push_hit(
-                &mut hits,
-                &Hit {
-                    graph,
-                    node,
-                    seed,
-                    distance: distance + 1,
-                    relation: edge.kind.as_str(),
-                    revision,
-                    change,
-                    coarse,
-                },
-            );
             queue.push_back((other.to_owned(), distance + 1));
         }
         if capped {
@@ -77,29 +91,26 @@ struct Hit<'a> {
 }
 
 fn push_hit(hits: &mut Vec<Value>, hit: &Hit<'_>) {
-    hits.push(json!({
-        "seed": hit.seed.id,
-        "change": hit.change,
-        "relation": hit.relation,
-        "distance": hit.distance,
-        "revision": hit.revision,
-        "coarse": hit.coarse,
-        "node": hit.node
-    }));
+    // Attributes stay on get_node. Impact rows are the identity an agent can follow.
+    hits.push(witness(hit, hit.relation, graph::compact_node(hit.node)));
     if hit.node.kind != NodeKind::File
         && let Some(path) = node_path(hit.node)
         && let Some(file) = file_node(hit.graph, path)
     {
-        hits.push(json!({
-            "seed": hit.seed.id,
-            "change": hit.change,
-            "relation": "contains",
-            "distance": hit.distance,
-            "revision": hit.revision,
-            "coarse": hit.coarse,
-            "node": file
-        }));
+        hits.push(witness(hit, "contains", graph::compact_node(file)));
     }
+}
+
+fn witness(hit: &Hit<'_>, relation: &str, node: Value) -> Value {
+    json!({
+        "seed": hit.seed.id,
+        "change": hit.change,
+        "relation": relation,
+        "distance": hit.distance,
+        "revision": hit.revision,
+        "coarse": hit.coarse,
+        "node": node
+    })
 }
 
 pub(super) fn file_node<'a>(graph: &'a Graph, path: &str) -> Option<&'a Node> {

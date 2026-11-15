@@ -1,6 +1,6 @@
 [package]
 name = "weavatrix-rust"
-version = "2.17.5"
+version = "2.17.17"
 edition = "2024"
 rust-version = "1.89"
 description = "Protocol-independent Rust repository intelligence: typed evidence graphs for impact, architecture, APIs, Git, n8n, Dify, Agent catalogs, Mermaid, and Web3 ABI"
@@ -35,7 +35,7 @@ clone = ["dep:weavatrix-clone"]
 git = ["dep:weavatrix-git"]
 lang-rust = ["dep:proc-macro2", "dep:syn"]
 memory = ["dep:weavatrix-memory"]
-search = ["dep:weavatrix-search"]
+search = ["dep:weavatrix-search", "weavatrix-search/live"]
 semantic = ["dep:weavatrix-semantic"]
 vector = ["dep:weavatrix-search-vector"]
 
@@ -51,7 +51,7 @@ syn = { version = "3.0.3", default-features = false, features = ["clone-impls", 
 weavatrix-clone = { version = "0.1.4", optional = true }
 weavatrix-git = { version = "0.3.3", optional = true }
 weavatrix-graph = "0.6.3"
-weavatrix-parse = "0.3.3"
+weavatrix-parse = "0.3.5"
 weavatrix-memory = { version = "0.3.3", optional = true }
 weavatrix-scan = "0.5"
 weavatrix-search = { version = "0.3.1", optional = true, default-features = false }

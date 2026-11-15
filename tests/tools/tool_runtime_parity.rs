@@ -8,12 +8,7 @@ use weavatrix_rust::Weavatrix;
 use weavatrix_rust::tools;
 
 #[test]
-#[cfg(all(
-    feature = "lang-rust",
-    feature = "search",
-    feature = "semantic",
-    feature = "vector"
-))]
+#[cfg(all(feature = "lang-rust", feature = "search", feature = "semantic"))]
 fn graph_search_source_and_semantic_tools_work_together() {
     let fixture = Fixture::new();
     fixture.write(
@@ -34,7 +29,7 @@ fn graph_search_source_and_semantic_tools_work_together() {
         json!({"query": "beta", "max_results": 10}),
     )
     .unwrap();
-    assert!(search["occurrences"].as_u64().unwrap() >= 2);
+    assert!(search["totals"]["occurrences"].as_u64().unwrap() >= 2);
     let endpoints = tools::call(&mut engine, "list_endpoints", json!({})).unwrap();
     assert_eq!(endpoints["endpoints"][0]["label"], "GET /items");
 
@@ -64,21 +59,53 @@ fn graph_search_source_and_semantic_tools_work_together() {
             .is_some_and(|edges| !edges.is_empty())
     );
 
-    let vector = tools::call(
+    let closed = tools::call(&mut engine, "vector_search", json!({})).unwrap_err();
+    assert!(
+        closed.contains("is not an MCP tool"),
+        "vector_search stays in weavatrix-search-vector: {closed}"
+    );
+}
+
+#[test]
+#[cfg(all(feature = "lang-rust", feature = "search", feature = "semantic"))]
+fn phrase_rank_reads_the_doc_comment_and_demotes_the_test_copy() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "src/identity.rs",
+        "/// Enforces strict manufacturer identity before an order is accepted.\npub fn guard() {}\n\npub fn manufacturer() {}\n",
+    );
+    fixture.write(
+        "tests/identity.rs",
+        "pub fn guard() {}\n\npub fn manufacturer() {}\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+
+    let phrase = tools::call(
         &mut engine,
-        "vector_search",
-        json!({
-            "vectors": [
-                {"node": "alpha", "values": [1.0, 0.0]},
-                {"node": "beta", "values": [0.0, 1.0]}
-            ],
-            "query": [0.9, 0.1],
-            "top_k": 1,
-            "exact": true
-        }),
+        "semantic_link",
+        json!({"query": "strict manufacturer identity"}),
     )
     .unwrap();
-    assert_eq!(vector["hits"][0]["node"], "alpha");
+    assert_eq!(phrase["model"], "weavatrix-token-hash-v1");
+    assert_eq!(phrase["neural_embedding"], false);
+    let hit = &phrase["hits"][0];
+    assert_eq!(hit["path"], "src/identity.rs", "{phrase}");
+    assert_eq!(hit["label"], "guard", "{phrase}");
+    let matched = hit["matched_tokens"].as_array().unwrap();
+    assert!(matched.iter().any(|token| token == "strict"), "{phrase}");
+    assert!(
+        matched.iter().any(|token| token == "manufacturer"),
+        "{phrase}"
+    );
+
+    let named = tools::call(
+        &mut engine,
+        "semantic_link",
+        json!({"query": "manufacturer"}),
+    )
+    .unwrap();
+    assert_eq!(named["hits"][0]["path"], "src/identity.rs", "{named}");
+    assert_eq!(named["hits"][0]["label"], "manufacturer", "{named}");
 }
 
 #[test]
@@ -96,12 +123,10 @@ fn search_code_bounds_returned_matches_without_losing_totals() {
     .unwrap();
 
     assert_eq!(search["matches"].as_array().map(Vec::len), Some(2));
-    assert_eq!(search["returned_matches"], 2);
     assert_eq!(search["totals"]["returned_matches"], 2);
-    assert_eq!(search["matching_lines"], 5);
     assert_eq!(search["totals"]["matching_lines"], 5);
-    assert_eq!(search["occurrences"], 5);
     assert_eq!(search["totals"]["occurrences"], 5);
+    assert!(search.get("occurrences").is_none());
     assert_eq!(search["truncated"], true);
 }
 

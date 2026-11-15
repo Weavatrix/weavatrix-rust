@@ -2,7 +2,12 @@ use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// Shared keys every tool accepts beside its own contract.
-pub(crate) const SHARED_ARGUMENT_KEYS: &[&str] = &["output_format", "expected_repository"];
+pub(crate) const SHARED_ARGUMENT_KEYS: &[&str] = &[
+    "output_format",
+    "expected_repository",
+    "repository",
+    "agent",
+];
 
 /// Rejects tool-specific keys that are not advertised for `tool`.
 ///
@@ -85,7 +90,7 @@ pub(super) fn enum_schema(tool: &str, name: &str) -> Option<Value> {
         ("shortest_path", "path_kind") => &["calls", "dependency", "documentation"],
         ("list_communities" | "get_community", "view") => &["subsystems", "connectivity"],
         ("find_duplicates", "mode") => &["strict", "exact", "renamed", "near_miss"],
-        ("semantic_link" | "seo_link_suggestions", "selection") => &["union", "mutual", "directed"],
+        ("semantic_link", "selection") => &["union", "mutual", "directed"],
         ("cross_repo_git", "action") => &["histories", "shared_commits", "diff"],
         ("get_architecture_contract", "action") => &["preview"],
         ("run_audit", "debt") => &["new", "existing", "all"],
@@ -100,7 +105,10 @@ pub(super) fn enum_schema(tool: &str, name: &str) -> Option<Value> {
         ("run_audit", "min_severity") => &["low", "medium", "high", "critical"],
         ("verified_change", "phase") => &["plan", "verify"],
         ("perf_attribution", "direction") => &["lower_is_better", "higher_is_better"],
-        ("get_dependents" | "change_impact" | "select_tests", "precision") => &["graph"],
+        (
+            "get_dependents" | "change_impact" | "select_tests" | "rebuild_graph" | "open_repo",
+            "precision",
+        ) => &["graph"],
         ("trace_api_contract", "transport") => &["all", "http", "graphql", "grpc", "event"],
         ("trace_api_contract" | "get_neighbors", "response_detail") => &["compact", "full"],
         ("open_repo" | "rebuild_graph", "mode") => &["full", "no-tests", "tests-only"],

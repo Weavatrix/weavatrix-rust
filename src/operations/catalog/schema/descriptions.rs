@@ -35,6 +35,16 @@ fn measurement_field(name: &str) -> Option<Value> {
 
 /// The documented schema for one field, when its behaviour needs stating.
 pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
+    if tool == "git_fetch" {
+        return git_fetch_field(name);
+    }
+    if tool == "ci_protection" && name == "files" {
+        return Some(json!({
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Repository paths to bind to local checks and declared architecture rules. This does not read the git diff; pass the paths you care about."
+        }));
+    }
     if tool == "architecture_inventory" && name == "detail" {
         return Some(json!({
             "type": "string",
@@ -54,7 +64,7 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "type": "integer",
             "minimum": 1,
             "maximum": 500,
-            "description": "Maximum edges on one detail=full page (200 if omitted in full mode); not an overview size control"
+            "description": "Present key forces detail=full and also caps components, packages, cycles, workspaces, and runners. Full mode without the key pages 200 edges. Summary plus this key is an error"
         }));
     }
     if name == "token_budget" && tool != "context_bundle" {
@@ -91,7 +101,31 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
     domain_field(tool, name).or_else(|| tool_field(tool, name))
 }
 
+fn git_fetch_field(name: &str) -> Option<Value> {
+    match name {
+        "url" => Some(json!({
+            "type": "string",
+            "description": "Git remote: https, http, ssh, git, or file URL, scp-style git@host:path, or an absolute local path. A URL that embeds credentials is refused. A trailing .git names the same cache entry"
+        })),
+        "ref" => Some(json!({
+            "type": "string",
+            "description": "Branch, tag, or commit to fetch. Omit it to fetch the remote HEAD. Depth is always 1"
+        })),
+        _ => None,
+    }
+}
+
 fn tool_field(tool: &str, name: &str) -> Option<Value> {
+    if let Some(schema) = hot_path_field(name)
+        && tool == "hot_path_review"
+    {
+        return Some(schema);
+    }
+    if let Some(schema) = trace_endpoint_field(name)
+        && tool == "trace_endpoint"
+    {
+        return Some(schema);
+    }
     match (tool, name) {
         ("run_audit", "include_tests") => Some(json!({
             "type": "boolean",
@@ -106,31 +140,52 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "Repository-relative JSON file with schema weavatrix.test-evidence.v1. Mutually exclusive with test_evidence"
         })),
+        ("semantic_link", "query") => Some(json!({
+            "type": "string",
+            "description": "Phrase ranked against symbol names, paths, a short doc comment, the declaration line, and a short body with model weavatrix-token-hash-v1. Test paths rank lower. Deterministic and local. Not a neural embedding. Omit it only when vectors is a non-empty caller-supplied embedding array"
+        })),
+        ("semantic_link", "vectors") => Some(json!({
+            "type": "array",
+            "description": "Caller-supplied embedding rows. Each object requires node (string graph id) and values (array of numbers). An empty array without query is an error and builds no links",
+            "items": {
+                "type": "object",
+                "required": ["node", "values"],
+                "properties": {
+                    "node": {"type": "string"},
+                    "values": {"type": "array", "items": {"type": "number"}}
+                }
+            }
+        })),
+        ("change_impact", "max_nodes") => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Combined cap on impacted nodes across every seed, including a file_scope file. Production callers are kept ahead of tests. The answer reports MAX_NODES when nodes were omitted. Default 40"
+        })),
+        ("get_dependents" | "list_endpoints", "repository") => Some(json!({
+            "type": "string",
+            "description": "Child directory inside the launch root. The call reads that graph and leaves the process pin unchanged. A relative path is joined to the launch root. An absolute path outside that root is refused"
+        })),
+        ("get_dependents", "path") => Some(json!({
+            "type": "string",
+            "description": "Repository-relative file. Seeds are the nodes in that file. Omit label to start from the file. With an ambiguous label, the file picks the declaration that lives there"
+        })),
+        ("get_dependents", "label") => Some(json!({
+            "type": "string",
+            "description": "Symbol label or exact graph id. Required when path is omitted"
+        })),
+        ("go_to_definition", "label") => Some(json!({
+            "type": "string",
+            "description": "Symbol label or exact graph id. One match resolves. Several matches return candidates and do not pick. Omit it when path, line, and column are set"
+        })),
+        ("git_history", "path") => Some(json!({
+            "type": "string",
+            "description": "Repository-relative file or directory. The commits are those that touch this path. Omit it for repository HEAD history. The default six-month window applies only when path is omitted or months is set"
+        })),
         ("find_dead_code", "min_confidence") => Some(json!({
             "type": "integer",
             "minimum": 0,
             "maximum": 100,
             "description": "Evidence tiers: 25 = whole unreferenced file, 50 = exported symbol nothing reaches, 85 = private symbol nothing references. Bounded static analysis never reaches 100"
-        })),
-        ("hot_path_review", "min_score") => Some(json!({
-            "type": "integer",
-            "minimum": 0,
-            "description": "Floor on score = complexity_cost x (1 + resolved call fan-in), where complexity_cost = extent lines + 3 x cyclomatic + 10 x loop nesting"
-        })),
-        ("hot_path_review", "cyclomatic_threshold") => Some(json!({
-            "type": "integer",
-            "minimum": 0,
-            "description": "Only functions with at least this many branch decisions"
-        })),
-        ("hot_path_review", "call_threshold") => Some(json!({
-            "type": "integer",
-            "minimum": 0,
-            "description": "Only functions with at least this many resolved call sites targeting them"
-        })),
-        ("hot_path_review", "loop_depth_threshold") => Some(json!({
-            "type": "integer",
-            "minimum": 0,
-            "description": "Only functions whose deepest loop nesting reaches this depth"
         })),
         ("context_bundle" | "inspect_symbol", "max_references") => Some(json!({
             "type": "integer",
@@ -159,20 +214,6 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
             "default": true,
             "description": "High-recall by default; false suppresses data-only catalogs but retains model, schema, and contract clones"
         })),
-        ("trace_endpoint", "match") => Some(json!({
-            "type": "string",
-            "enum": ["exact", "prefix", "suffix"],
-            "default": "exact",
-            "description": "How the path argument compares to the served route; exact is the default and refuses ends-with or starts-with shortcuts"
-        })),
-        ("trace_endpoint", "handler_file") => Some(json!({
-            "type": "string",
-            "description": "Repo-relative file (or unambiguous path suffix) that must expose the route; filters candidates and resolves same-route declarations across files"
-        })),
-        ("trace_endpoint", "method") => Some(json!({
-            "type": "string",
-            "description": "Normalized exact HTTP method such as GET or POST; partial prefixes like PO do not match POST"
-        })),
         ("change_impact" | "select_tests", "target") => Some(json!({
             "type": "string",
             "description": "Deprecated alias for a single path in files; equivalent to files:[target]. Errors when both are present and disagree"
@@ -187,6 +228,52 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "enum": ["calls", "dependency", "documentation"],
             "description": "Restrict hop relations. A mixed found path is never an execution chain"
+        })),
+        _ => None,
+    }
+}
+
+fn trace_endpoint_field(name: &str) -> Option<Value> {
+    match name {
+        "match" => Some(json!({
+            "type": "string",
+            "enum": ["exact", "prefix", "suffix"],
+            "default": "exact",
+            "description": "How the path argument compares to the served route; exact is the default and refuses ends-with or starts-with shortcuts"
+        })),
+        "handler_file" => Some(json!({
+            "type": "string",
+            "description": "Repo-relative file (or unambiguous path suffix) that must expose the route; filters candidates and resolves same-route declarations across files"
+        })),
+        "method" => Some(json!({
+            "type": "string",
+            "description": "Normalized exact HTTP method such as GET or POST; partial prefixes like PO do not match POST"
+        })),
+        _ => None,
+    }
+}
+
+fn hot_path_field(name: &str) -> Option<Value> {
+    match name {
+        "min_score" => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Floor on score = complexity_cost x (1 + resolved call fan-in), where complexity_cost = extent lines + 3 x cyclomatic + 10 x loop nesting"
+        })),
+        "cyclomatic_threshold" => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only functions with at least this many branch decisions"
+        })),
+        "call_threshold" => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only functions with at least this many resolved call sites targeting them"
+        })),
+        "loop_depth_threshold" => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only functions whose deepest loop nesting reaches this depth"
         })),
         _ => None,
     }
@@ -220,11 +307,11 @@ fn domain_field(tool: &str, name: &str) -> Option<Value> {
         })),
         ("agent_change_impact", "before") => Some(json!({
             "type": "string",
-            "description": "Repository-relative catalog snapshot used as the previous contract"
+            "description": "Repository-relative catalog snapshot used as the previous contract. A missing file matches no tools: changes stays empty and found is 0"
         })),
         ("agent_change_impact", "after") => Some(json!({
             "type": "string",
-            "description": "Repository-relative catalog snapshot used as the current contract"
+            "description": "Repository-relative catalog snapshot used as the current contract. A missing file matches no tools: changes stays empty and found is 0"
         })),
         ("dify_trace", "cursor") => Some(json!({
             "type": "string",
@@ -248,11 +335,11 @@ fn domain_field(tool: &str, name: &str) -> Option<Value> {
         })),
         ("web3_impact", "baseline") => Some(json!({
             "type": "string",
-            "description": "Repository-relative consumer or previous ABI path"
+            "description": "Repository-relative previous ABI or artifact path. A missing file returns kind missing_input, not an empty ABI and not MEMBER_REMOVED"
         })),
         ("web3_impact", "candidate") => Some(json!({
             "type": "string",
-            "description": "Repository-relative provider or new ABI path"
+            "description": "Repository-relative new ABI or artifact path. A missing file returns kind missing_input. provider is an alias of this field"
         })),
         ("web3_impact", "provider") => Some(json!({
             "type": "string",

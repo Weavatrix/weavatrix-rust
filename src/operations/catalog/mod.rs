@@ -4,6 +4,7 @@ use serde::Serialize;
 mod definitions;
 mod domain_specs;
 mod profile;
+mod prose;
 mod schema;
 mod validation;
 
@@ -54,12 +55,8 @@ fn capability_is_compiled(tool: &str) -> bool {
         cfg!(feature = "git")
     } else if tool == "search_code" {
         cfg!(feature = "search")
-    } else if matches!(tool, "semantic_link" | "seo_link_suggestions") {
+    } else if tool == "semantic_link" {
         cfg!(feature = "semantic")
-    } else if tool == "vector_search" {
-        cfg!(feature = "vector")
-    } else if tool == "memory_context" {
-        cfg!(feature = "memory")
     } else {
         true
     }
@@ -93,6 +90,20 @@ fn tool(
                                 repository differs. Every answer also carries a \
                                 repository_context block naming its root, revision and \
                                 graph age."
+            }),
+        ),
+        (
+            "repository".to_owned(),
+            json!({
+                "type": "string",
+                "description": "Child directory inside the launch root. The call reads that graph and leaves the process pin unchanged. A relative path is joined to the launch root. An absolute path outside that root is refused"
+            }),
+        ),
+        (
+            "agent".to_owned(),
+            json!({
+                "type": "string",
+                "description": "Caller name stored on this call in list_known_repos recent_requests. Omitted calls are stored as unset"
             }),
         ),
     ]);

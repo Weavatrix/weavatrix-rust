@@ -1,6 +1,194 @@
 # Changelog
 
-## Unreleased
+## 2.17.17 - 2026-11-13
+
+- `rebuild_graph` applies `mode`, `precision`, and `scope`. `full` parses every
+  scanned file. `no-tests` drops test paths. `tests-only` keeps test paths.
+  `scope` is a repository-relative file or directory. `precision` is `graph`
+  or omitted. A bad value is an error and does not rebuild. A cut that leaves
+  files out marks the snapshot incomplete.
+- `open_repo` applies `mode` and `precision` when a build runs. `scope` is not
+  an `open_repo` argument. `build: false` reuses a graph that is already
+  loaded and does not apply `mode` to that cache. The catalog stays 66 tools.
+
+## 2.17.16 - 2026-11-13
+
+- Every MCP tool description now states the arguments, the answer, and the
+  honest empty or error result. The same text is in the README.
+- Paged `architecture_inventory`, `build_graph`, `verify_architecture`,
+  `ci_restrictions`, `list_communities`, `select_tests`, `verified_change`,
+  and `query_graph` keep the bounds shipped with this description pass.
+  The catalog stays 66 tools.
+
+## 2.17.15 - 2026-11-12
+
+- `git_history` returns the commits that are present when a parent object is
+  missing, and sets `history_truncated`. A missing start revision stays an
+  error.
+- `get_community` accepts `community_id` as a number or a numeric string and
+  returns that one community. An invalid id is an error. Omitting the id
+  still lists communities.
+
+## 2.17.14 - 2026-11-12
+
+- `shortest_path` returns `AMBIGUOUS` and a candidate list when a label matches
+  more than one node. An exact node id still resolves. A missing label stays
+  an error.
+- `architecture_inventory` caps the bulk lists when `max_results` is set.
+  `get_architecture_contract` attaches the summary view, and that sample keeps
+  component `id` and `declared_id`.
+- `explain_architecture_violation` and `propose_architecture_exception` return
+  one fingerprint and the rule id, source, target, and evidence kind.
+- n8n, Dify, diagram, Web3, and agent trace and context return `EMPTY` when
+  the label matches nothing. An ambiguous label stays an error.
+- `web3_impact` requires `baseline` and `candidate`. `cross_repo_git`
+  repositories accept a path string or an object with `path`. `query_graph`
+  accepts `query` as an alias of `question`. `trace_api_contract` resolves a
+  relative repository against the launch root and accepts one client path.
+
+## 2.17.13 - 2026-11-12
+
+- App Store targets, StoreKit products, entitlements, privacy manifests, and a
+  Swift `@main` entry become application nodes.
+- Android applications, NDK builds, and package frameworks (Next.js, Nuxt,
+  React Native, Expo, Electron), plus Django, Flask, FastAPI, Gin, Fiber,
+  Nest, ASP.NET, PyTorch, and Hugging Face models, become `FRAMEWORK`, `APP`,
+  and `MODEL` nodes. A client and a server of the same `METHOD /path` share
+  one endpoint.
+- C and C++ frameworks and bindings from Python, Java, Go, C#, Node, and Rust
+  share those nodes. Studio specs do too: Visual Studio, Qt, Unreal, JUCE,
+  Godot, Unity, CMake, Meson, Conan, vcpkg, Code::Blocks, and Xcode.
+  `CMakeLists.txt`, `Makefile`, `meson.build`, and `conanfile.txt` are read
+  by file name.
+- The registry recognizes 92 extensions.
+
+## 2.17.12 - 2026-11-12
+
+- The launch root is scanned on the first call that uses it. A child
+  `repository` from another MCP does not wait for that scan.
+  `list_known_repos` lists loaded lanes without building the pin.
+
+## 2.17.11 - 2026-11-12
+
+- `find_references` and `go_to_definition` return `AMBIGUOUS` and a candidate
+  list when a label matches more than one node. An exact node id still
+  resolves. A source position is unchanged.
+- `list_endpoints` and `get_dependents` accept `repository`, a child directory
+  of the launch root. The process pin stays put.
+- `get_dependents` accepts `path` and seeds the nodes in that file. A label
+  plus that path keeps the declaration that lives in the file.
+- Every tool except `open_repo` accepts `repository`, a child directory of the
+  launch root. The process pin stays put. Calls for one repository share a
+  lane: an unchanged scan revision reuses the graph, and calls within one
+  second share that scan.
+- `list_known_repos` adds `recent_requests` (agent, repository, tool, time,
+  reused, ok, elapsed_ms) and `requests_total`. Pass `agent` on any call.
+  Omitted agents are stored as `unset`.
+
+## 2.17.10 - 2026-11-12
+
+- Depend on `weavatrix-parse` 0.3.5. A protobuf field or enum value named
+  `message`, `enum`, `service`, `package`, or `import` keeps the file.
+- Generated `protoc-gen-go` files (`.pb.go`) contribute no symbols, so they
+  stay out of hubs and the method census. `.pb.go` paths and an OpenAPI
+  Generator header stay out of duplicate families unless `include_boilerplate`
+  is set.
+- A Go struct that embeds `Unimplemented*Server` contributes
+  `GRPC Service/Method` for each exported method.
+- Next.js App Router `route` files contribute HTTP methods from the path. A
+  file whose first statement is `"use server"` contributes `ACTION /path/name`.
+  Page, layout, and route modules stay on their own rules.
+- `git_fetch` shallow-clones one Git URL at one ref, depth 1, into a cache.
+  The process root stays pinned. A URL with credentials is refused.
+- `get_neighbors`, `query_graph`, `get_dependents`, `context_bundle`, and
+  `verified_change` return compact nodes and edges. A compact edge keeps
+  source, target, kind, and, when present, coupling and the call line.
+- `verified_change` accepts `impact_depth` and `max_impact_nodes`.
+- The default full build exposes 66 operations.
+
+## 2.17.9 - 2026-11-11
+
+- `graph_stats` counts edges in `evidence`, adds `evidence_share`, and sets
+  freshness to `CURRENT` only for a complete loaded snapshot.
+- `god_nodes` skips files, constants, and stylesheets and ranks by incoming
+  files from other files. The scan skips `.worktrees` and `.claude/worktrees`.
+- `search_code` applies a glob to the resident index.
+- `change_impact` nodes are id, label, kind, language, and span. Status stays
+  `COMPLETE`; a cap is `evidence_completeness` and `stop_reason`.
+- `get_neighbors` returns a compact seed unless `response_detail` is `full`.
+  Hidden neighbors are not counted in the page.
+- An unresolved definition omits `definition`. `find_references` hides test
+  and classified rows unless opted in.
+- `.gen.` and `.generated.` paths stay out of duplicate families unless
+  `include_boilerplate` is set. A type-only import does not keep a dead-code
+  target live.
+- `run_audit` with a named category collects that section. A thin
+  parsed/resolved edge ratio is `REVIEW`.
+- Mermaid drops unread bookkeeping nodes. Remaining diagram meta is
+  `mermaid.meta`.
+- `list_endpoints` returns compact nodes. `max_results` pages them and reports
+  `endpoints_total`.
+- `ci_protection` membership and component ids are path labels.
+  `restrictions_unresolved` returns at most 20 strings.
+- Phrase `semantic_link` scores a short doc comment, the declaration line, and
+  a short body. Test paths rank lower.
+
+## 2.17.8 - 2026-11-11
+
+- `ci_protection` is its own operation. Pass `files`. `change_impact`,
+  `graph_diff`, `verified_change`, and `prepare_change` no longer embed that
+  block.
+- `search_code` reports match counts once, under `totals`.
+- `graph_stats` omits `capabilities` unless `include_capabilities` is set.
+- `coverage_map` without a report is `UNMEASURED`. The test-suite count stays
+  in `static_reachability` and is not measured coverage.
+- `change_impact` no longer carries a constant `coverage_evidence` object.
+  Diagram bindings stay in `documentation`.
+- `verified_change` keeps the blast radius once, as `changeImpact`.
+- `run_audit` omits the static cycle prose, the duplicated `evidence` copies,
+  and a null `capability_matrix`. Pass `include_capabilities` for the matrix.
+- `query_graph` and `god_nodes` return id, label, kind, language, and span.
+  Node attributes stay on `get_node`.
+- `rebuild_graph` returns node and edge counts before and after.
+
+## 2.17.7 - 2026-11-11
+
+- `ci_restrictions` keeps the `token_budget` receipt it computed. A following
+  annotation no longer replaces a real trim with `applied: false` and
+  `dropped_items: 0`.
+
+## 2.17.6 - 2026-11-09
+
+- Depend on `weavatrix-parse` 0.3.4. Go methods own the calls in their bodies,
+  and a column inside an identifier resolves to that reference.
+- `change_impact` on an explicit file with no measured symbol diff reports
+  `file_scope` (`change_basis: "explicit_file"`). `max_nodes` caps the combined
+  impact of every seed. Production callers stay ahead of tests. The answer
+  reports `MAX_NODES` when nodes were omitted.
+- `find_dead_code` treats every `main.go` and every Go `func main` as an entry.
+  Exported symbols stay at confidence 50, so they stay out of a min-confidence
+  85 review.
+- `git_history` accepts `path`. `commits_scanned` is the window that was read.
+  A path query does not apply the default six-month window unless `months` is
+  set.
+- `semantic_link` ranks a text query with the deterministic token hash
+  `weavatrix-token-hash-v1` when `vectors` is empty. That hash is not a neural
+  embedding. Empty `vectors` without a query is an error. Supplied vectors
+  still build pair links.
+- `go.mod`, `Cargo.toml`, `package.json`, and `pyproject.toml` count as module
+  markers on disk. One marker stays `CANDIDATE`. `go.sum` is not a marker.
+- A mismatched `expected_repository` names the active root and says to relaunch.
+  `open_repo` changes that root only when the process was started with
+  `--allow-retarget`.
+- `vector_search`, `seo_link_suggestions`, and `memory_context` stay callable
+  inside their library crates and are not MCP tools. The full catalog is 64
+  tools. `semantic_link` remains. A direct call names the crate that owns the
+  method.
+- `search_code` keeps one resident content index for the process. The first
+  search builds it (`backend` is `liveindex`); later searches read it. The
+  snapshot is stored under `~/.weavatrix/search`, or `WEAVATRIX_SEARCH_HOME`.
+  A `glob` still walks the filesystem, because that override can include a
+  file the index skipped.
 
 ## 2.17.5 - 2026-10-03
 

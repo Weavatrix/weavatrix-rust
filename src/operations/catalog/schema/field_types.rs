@@ -35,9 +35,6 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
         return documented_object_array(tool, name)
             .unwrap_or_else(|| json!({"type": "array", "items": {"type": "object"}}));
     }
-    if tool == "vector_search" && name == "query" {
-        return json!({"type": "array", "items": {"type": "number"}});
-    }
     if matches!(
         name,
         "request"
@@ -75,6 +72,12 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
     ) {
         return json!({"type": "boolean"});
     }
+    if tool == "rebuild_graph" && name == "scope" {
+        return json!({
+            "type": "string",
+            "description": "Repository-relative file or directory. Files outside it are not parsed. Omit it for the whole tree."
+        });
+    }
     if name == "min_similarity" {
         return json!({
             "type": "number",
@@ -97,7 +100,7 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
 
 fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
     match (tool, name) {
-        ("semantic_link" | "vector_search" | "seo_link_suggestions", "vectors") => Some(json!({
+        ("semantic_link", "vectors") => Some(json!({
             "type": "array",
             "description": "Caller-supplied embedding rows. Each object requires node (string graph id) and values (array of numbers). Do not send id/vector.",
             "items": {
@@ -109,31 +112,21 @@ fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
                 }
             }
         })),
-        ("seo_link_suggestions", "pages") => Some(json!({
+        ("cross_repo_git", "repositories") => Some(json!({
             "type": "array",
-            "description": "Page profiles for SEO linking. Each object requires node, site, and canonical; language and title are optional.",
+            "description": "Local repositories. A path string, or an object with path and an optional name.",
             "items": {
-                "type": "object",
-                "required": ["node", "site", "canonical"],
-                "properties": {
-                    "node": {"type": "string"},
-                    "site": {"type": "string"},
-                    "canonical": {"type": "string"},
-                    "language": {"type": "string"},
-                    "title": {"type": "string"}
-                }
-            }
-        })),
-        ("memory_context", "events") => Some(json!({
-            "type": "array",
-            "description": "StoredEvent-shaped rows (not empty objects). Each event needs metadata with at least id, stream_id, stream_version, global_position, event_type, occurred_at, recorded_at, agent_id, and session_id, plus a typed payload.",
-            "items": {
-                "type": "object",
-                "required": ["metadata", "payload"],
-                "properties": {
-                    "metadata": {"type": "object"},
-                    "payload": {"type": "object"}
-                }
+                "oneOf": [
+                    {"type": "string"},
+                    {
+                        "type": "object",
+                        "required": ["path"],
+                        "properties": {
+                            "path": {"type": "string"},
+                            "name": {"type": "string"}
+                        }
+                    }
+                ]
             }
         })),
         _ => None,

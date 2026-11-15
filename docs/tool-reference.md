@@ -1,7 +1,7 @@
 # Operation reference
 
-The default full build of `weavatrix-rust` exposes 60 bounded read-only
-analysis operations. Rust consumers use `operations::catalog` and
+The default full build of `weavatrix-rust` exposes 66 analysis
+operations. Rust consumers use `operations::catalog` and
 `operations::call`; the standalone CLI exposes `list-tools` and `tool`.
 `tools` remains a backward-compatible Rust re-export.
 
@@ -13,10 +13,11 @@ schemas are authoritative.
 - `graph_stats`: root, revision, freshness, and graph counts. The build's
   capability matrix is static, so it is returned only with
   `include_capabilities`; `run_audit` takes the same argument.
-- `get_node`, `get_neighbors`: exact nodes and typed direct relationships.
+- `get_node`, `get_neighbors`: exact nodes and typed direct relationships. The neighbor seed and each neighbor node are id, label, kind, language, and span unless `response_detail` is `full`. A compact row also carries direction, relation, and, when present, coupling and the call line. Test and classified neighbors stay out unless opted in.
 - `query_graph`: exact seeds stay exact; a `question` is ranked against
   names, paths, and kinds. The walk is a witness subgraph: every returned
-  edge has shown endpoints, or the hop is listed on `frontier`.
+  edge has shown endpoints, or the hop is listed on `frontier`. Each edge is
+  source, target, kind, and, when present, coupling and the call line.
 - `god_nodes`, `shortest_path`: connectivity review and typed paths with
   per-hop witnesses. `max_hops` and `max_edges` bound the search. `path_kind`
   selects calls, dependency, or documentation hops. Mixed hops are not an
@@ -30,28 +31,36 @@ schemas are authoritative.
 
 ## Change impact and exact context
 
-- `get_dependents`: bounded reverse blast radius.
+- `get_dependents`: bounded reverse blast radius. The seed and each dependent are id, label, kind, language, and span.
 - `change_impact`: Git changes mapped onto declarations when a baseline
   graph can be built. Transport `status` is `COMPLETE` when the operation
   finished; `evidence_completeness` is `INCOMPLETE` when a seed is missing,
   the walk was capped, or the requested baseline is unavailable. A missing
   file node is not proof of no dependents. File-level fallback is `coarse`.
+  Impacted nodes are id, label, kind, language, and span.
 - `verified_change`: impact, architecture, duplicate, API, and optional test
-  evidence for plan/verify phases.
+  evidence for plan/verify phases. `impact_depth` and `max_impact_nodes` bound
+  the embedded blast radius. Selected symbols are compact nodes. Data-flow
+  edges are source, target, kind, and, when present, coupling and the call line.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
 - `select_tests`: the suites a change most plausibly needs to run - changed
   suites, runner naming conventions in reverse, and suites reached through
   bounded reverse dependencies.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`,
-  `architecture_inventory`, and the available Git read operations. A budgeted
-  `search_code` response clips long lines around the first match and marks
-  those excerpts `text_truncated: true`; use `read_source` for the full line.
+  `architecture_inventory`, and the available Git read operations. `search_code`
+  keeps a resident content index for the process. The first search builds it
+  and reports `backend: liveindex`; later searches read that index. A `glob`
+  still walks the filesystem. A budgeted `search_code` response clips long
+  lines around the first match and marks those excerpts `text_truncated: true`;
+  use `read_source` for the full line.
   Operations that cannot apply a requested budget report
   `token_budget.applied: false` with the estimated cost.
 - `inspect_symbol`, `context_bundle`: exact declarations and compact task
   worksets. `context_bundle` fills caller/callee/contract/test quotas so a
-  large fan-in cannot hide a single important callee. `inspect_symbol` accepts a
+  large fan-in cannot hide a single important callee. Its subject is id, label,
+  kind, language, and span, and its relationship rows match compact
+  `get_neighbors`. `inspect_symbol` accepts a
   `label` or a `(path, line, column)` occurrence; a usage position wins over
   a same-named declaration.
 - `go_to_definition`: `(path, line, column)` → resolved symbol → definition.
@@ -59,25 +68,26 @@ schemas are authoritative.
   index (`index.scip` or `.scip/index.scip`) when one is already present. It
   never spawns `scip-*`, never takes github/stack-graphs as a live
   dependency, and never guesses a unique repository name. Unresolved stays
-  `UNRESOLVED`.
+  `UNRESOLVED` and omits `definition`.
 - `find_references`: occurrences of that same subject, from the graph and
-  from the SCIP file when it is already on disk.
+  from the SCIP file when it is already on disk. Test and classified rows stay out unless `include_tests` or `include_classified` is set. The definition row stays.
 - `map_stacktrace`: V8/Node, JVM, CPython and Rust panic frames from supplied
   text mapped onto repository files and the nearest graph symbol; runtime and
   dependency frames are classified from their own text.
 
 ## Health and quality
 
-- `find_duplicates`: Type-1/2/3 clone evidence with boilerplate controls. Each
+- `find_duplicates`: Type-1/2/3 clone evidence with boilerplate controls. A file named `.gen.` or `.generated.`, and a file whose header says it was generated by openapi-generator.tech, stays out unless `include_boilerplate` is set. Each
   site reports only the lines the match covers completely, plus the matching
   `start_byte`/`end_byte`, so a reported range can be compared directly.
   `strict_equal` means token-identical: indentation and comments may still
   differ between two sites. `include_strings` adds a second pass over
   multi-line string payloads - inline SQL, templates, embedded scripts - which
   the code pass sees as one token and therefore never compares.
+  Files named `.gen.` or `.generated.` stay out unless `include_boilerplate` is set.
 - `find_dead_code`: review candidates with entry-point, test, configuration,
-  dynamic, and external-use classification.
-- `run_audit`: dependency, runtime, graph, and capability health.
+  dynamic, and external-use classification. Each candidate is id, label, kind, language, and span. A type-only import does not keep its target live.
+- `run_audit`: dependency, runtime, graph, and capability health. A named category collects only that section. At least 200 parsed edges with resolved edges under one fifth of that is REVIEW.
 - `coverage_map`: ingest LCOV, Istanbul, Tarpaulin JSON, or LLVM coverage
   onto graph nodes. The engine does not run tests. Weavatrix Quality writes
   `.weavatrix/coverage/lcov.info` onto the search path. Absence is
@@ -113,7 +123,7 @@ is weak evidence for each of them, and profiler attribution it is not.
 
 ## APIs and architecture
 
-- `list_endpoints`, `trace_endpoint`: HTTP inventory and route neighborhoods.
+- `list_endpoints`, `trace_endpoint`: compact HTTP inventory (`max_results` pages `list_endpoints` and reports `endpoints_total`) and route neighborhoods. An App Router `route.*` file under `app` contributes one endpoint per exported HTTP method. The URL is the directory path; route groups are omitted. Private folders, parallel slots, and intercepting segments are not turned into a guessed URL. A Go struct that embeds `Unimplemented*Server` contributes `GRPC Service/Method`. A file whose first statement is `"use server"` contributes `ACTION /path/name` for each exported function. Page, layout, and route modules stay on their own rules. Generated `protoc-gen-go` files (`.pb.go`) are not indexed as symbols.
 - `trace_api_contract`: cross-repository HTTP, GraphQL, gRPC, Kafka,
   RabbitMQ/AMQP, JMS, NATS, SQS, and SNS evidence.
 - `architecture_inventory`: bounded observed architecture summary and
@@ -140,25 +150,29 @@ is weak evidence for each of them, and profiler attribution it is not.
   A configured coverage threshold is not measured coverage. A local workflow
   is not a required status check.
 
-`prepare_change`, `change_impact`, `verified_change`, and `graph_diff` include a
-compact `ci_protection` section with candidate checks and declared rule
-bindings. Execution and provider enforcement are reported as `NOT_OBSERVED`.
+- `ci_protection`: candidate checks and declared rule bindings for an
+  explicit `files` list. Component and membership ids in the answer are path
+  labels, and `restrictions_unresolved` is capped at 20. It does not read the
+  worktree diff and is not attached to `prepare_change`, `change_impact`,
+  `verified_change`, or `graph_diff`. Execution and provider enforcement stay
+  unproven.
 
 ## Git and repositories
 
 - `git_history`: bounded history/churn/co-change without spawning Git.
+- `git_fetch`: shallow-clone one URL at one ref into a cache and return
+  `checkout`. Depth is 1. This launches git and writes only the cache. The
+  process root stays pinned.
 - `cross_repo_git`: histories, shared commits, or diffs across local roots.
 - `open_repo`, `list_known_repos`, `rebuild_graph`: process-local state.
 
 ## Native Rust extensions
 
-- `vector_search`: exact or bounded approximate nearest-neighbor search.
-- `semantic_link`: inferred links with model and score provenance.
-- `seo_link_suggestions`: directional internal-link evidence.
-- `memory_context`: bounded temporal context from supplied events.
+- `semantic_link`: rank a text query with `weavatrix-token-hash-v1` (name, path, nearby doc comment, declaration line, and a short body; test paths rank lower), or link a non-empty caller-supplied vectors array. That hash is not a neural embedding.
 
-Vectors and events are supplied by the caller; Weavatrix does not call a model
-or embedding service.
+Nearest-neighbor search, SEO page links, and the event journal stay in
+`weavatrix-search-vector`, `weavatrix-semantic`, and `weavatrix-memory`.
+They are not MCP tools. The engine does not call an embedding service.
 
 ## n8n workflows
 

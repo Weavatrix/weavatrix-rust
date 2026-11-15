@@ -22,8 +22,8 @@ pub(super) fn explain(state: &RepositoryState, args: &Value) -> Result<Value, St
     restrictions::explain(state, args)
 }
 
-pub(super) fn protect(state: &RepositoryState, name: &str, args: &Value, report: &mut Value) {
-    protection::attach(state, name, args, report);
+pub(super) fn protection(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    protection::report(state, args)
 }
 
 pub(super) fn attach(state: &RepositoryState, report: &mut Value) {
@@ -56,11 +56,10 @@ fn attach_inventory(state: &RepositoryState, inventory: &inventory::Inventory, r
                 let evidence = EvidenceRef::observed_file(&item.path, &item.digest, &item.bytes);
                 json!({
                     "path": item.path,
-                    "content_digest": item.digest,
+                    "content_digest": evidence.content_digest,
                     "bytes": item.bytes.len(),
                     "bom": item.bom,
-                    "crlf": item.crlf,
-                    "evidence": evidence
+                    "crlf": item.crlf
                 })
             }).collect::<Vec<_>>(),
             "excluded": inventory.excluded.iter().map(|(path, reason)| {

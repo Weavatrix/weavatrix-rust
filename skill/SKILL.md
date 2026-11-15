@@ -1,6 +1,6 @@
 ---
 name: weavatrix
-description: Use the native Weavatrix MCP for local repository intelligence across Rust, JavaScript, TypeScript, Python, Go, Java, C, C++, C#, SQL, GraphQL, Protobuf, infrastructure, event transports, exported n8n or Dify workflows, Agent packages, and Mermaid flowcharts. Trigger for codebase orientation, source search, dependency and call graphs, endpoint or transport tracing, cross-repository impact, dead-code and duplicate review, Health audits, architecture checks, Git history, coverage, vector or semantic search, SEO links, temporal memory, n8n or Dify workflow inventory, agent catalogs, and diagram inventory or impact.
+description: Use the native Weavatrix MCP for local repository intelligence across Rust, JavaScript, TypeScript, Python, Go, Java, C, C++, C#, SQL, GraphQL, Protobuf, infrastructure, event transports, exported n8n or Dify workflows, Agent packages, and Mermaid flowcharts. Trigger for codebase orientation, source search, dependency and call graphs, endpoint or transport tracing, cross-repository impact, dead-code and duplicate review, Health audits, architecture checks, Git history, coverage, semantic symbol ranking, n8n or Dify workflow inventory, agent catalogs, and diagram inventory or impact.
 ---
 
 # Weavatrix
@@ -16,7 +16,8 @@ then use repository-native tests or benchmarks for behavioral proof.
    names a repository, pass `expected_repository` so a stale retarget fails
    loudly instead of answering about the wrong root.
 2. Use `module_map` (optionally `depth`) for orientation or `search_code`
-   for a known literal.
+   for a known literal. `search_code` reuses a resident content index after
+   the first search in the process. A `glob` still scans files.
 3. Pin an exact symbol with `inspect_symbol` or `context_bundle`. When the
    evidence is a usage, call `go_to_definition` with `(path, line, column)`
    instead of a name; `find_references` lists the occurrences of that
@@ -47,8 +48,9 @@ server's refresh completed or when deliberately changing graph mode.
   violation fingerprint.
 - Change gate: use `verified_change` with the same task and base revision in
   plan and verify phases.
-- Vector, semantic, SEO, and temporal context: `vector_search`,
-  `semantic_link`, `seo_link_suggestions`, and `memory_context`.
+- Phrase or caller-supplied embeddings over the code graph: `semantic_link`.
+  Nearest-neighbor search, SEO page links, and the event journal are library
+  crates, not MCP tools.
 - Exported n8n workflows: `n8n_inventory`, then `n8n_trace` or `n8n_context`.
   This is static graph evidence, not a live n8n API or executor.
 - Exported Dify YAML: `dify_inventory`, then `dify_trace` or `dify_context`.

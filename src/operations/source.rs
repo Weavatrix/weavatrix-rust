@@ -10,6 +10,9 @@ use std::fs;
 #[path = "source_excerpt.rs"]
 mod search_excerpt;
 #[cfg(feature = "search")]
+#[path = "source_index.rs"]
+mod source_index;
+#[cfg(feature = "search")]
 use search_excerpt::render_search_match;
 
 pub fn read_source(state: &RepositoryState, args: &Value) -> Result<Value, String> {
@@ -75,7 +78,7 @@ pub fn read_source(state: &RepositoryState, args: &Value) -> Result<Value, Strin
 
 #[cfg(feature = "search")]
 pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    use weavatrix_search::{SearchOptions, SearchQuery, Searcher, recommended_scan_options};
+    use weavatrix_search::{SearchOptions, SearchQuery};
 
     let query = if arg_bool(args, "is_regex").unwrap_or(false) {
         SearchQuery::regex(arg_str(args, "query")?)
@@ -89,15 +92,9 @@ pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             usize::try_from(arg_u64(args, "after").unwrap_or(0)).unwrap_or(0),
         )
         .with_max_results(max);
-    let mut searcher = Searcher::new(state.root(), query).options(options.clone());
-    if let Ok(glob) = arg_str(args, "glob") {
-        let roots = [state.root().to_path_buf()];
-        let mut scan = recommended_scan_options(&roots, &options);
-        scan.override_rules.push(glob.to_owned());
-        searcher = searcher.scan_options(scan);
-    }
+    let glob = arg_str(args, "glob").ok();
     let budget = super::token_budget::requested(args)?;
-    let report = searcher.search().map_err(|error| error.to_string())?;
+    let report = source_index::execute(state.root(), query, &options, glob)?;
     let total_matching_lines = report.matching_lines;
     let total_occurrences = report.occurrences;
     let total_files_with_matches = report.files_with_matches;
@@ -115,10 +112,6 @@ pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             "files_with_matches": total_files_with_matches,
             "returned_matches": returned_matches
         },
-        "matching_lines": total_matching_lines,
-        "occurrences": total_occurrences,
-        "files_with_matches": total_files_with_matches,
-        "returned_matches": returned_matches,
         "files_searched": report.files_searched,
         "bytes_searched": report.bytes_searched,
         "truncated": truncated,
@@ -132,10 +125,8 @@ pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     if budget.is_some() {
         let kept = rendered["matches"].as_array().map_or(0, Vec::len);
         if kept < returned_matches {
-            for pointer in ["/returned_matches", "/totals/returned_matches"] {
-                if let Some(value) = rendered.pointer_mut(pointer) {
-                    *value = json!(kept);
-                }
+            if let Some(value) = rendered.pointer_mut("/totals/returned_matches") {
+                *value = json!(kept);
             }
             if let Some(value) = rendered.pointer_mut("/truncated") {
                 *value = json!(true);
@@ -190,7 +181,7 @@ pub fn inspect(state: &RepositoryState, args: &Value) -> Result<Value, String> {
 }
 
 pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let inspection = inspect(state, args)?;
+    let mut inspection = inspect(state, args)?;
     if inspection.get("state").and_then(Value::as_str) == Some("UNRESOLVED") {
         return Ok(json!({
             "inspection": inspection,
@@ -202,12 +193,18 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let id = inspection
         .pointer("/node/id")
         .and_then(Value::as_str)
-        .ok_or_else(|| "resolved inspection is missing a node id".to_owned())?;
-    let index = state.resolve_node(id)?;
+        .ok_or_else(|| "resolved inspection is missing a node id".to_owned())?
+        .to_owned();
+    let index = state.resolve_node(&id)?;
+    if let Some(node) = state.graph().node_at(index)
+        && let Some(object) = inspection.as_object_mut()
+    {
+        object.insert("node".to_owned(), super::graph::compact_node(node));
+    }
     let intent = args.get("intent").and_then(Value::as_str);
     let mut sources = Vec::new();
     let mut categories = Vec::new();
-    for pick in super::graph::pick_related(state, index, id, related, intent) {
+    for pick in super::graph::pick_related(state, index, &id, related, intent) {
         let Some(node) = state.graph().node(&pick.other_id) else {
             continue;
         };

@@ -6,6 +6,7 @@ mod cycles;
 mod edges;
 mod hypotheses;
 mod packages;
+mod page;
 mod summary;
 
 use crate::engine::RepositoryState;
@@ -17,7 +18,7 @@ pub(super) fn attach(state: &RepositoryState, mut report: Value) -> Value {
     if let Some(object) = report.as_object_mut() {
         object.insert(
             "observed".to_owned(),
-            facts(state, None).expect("unpaginated projection"),
+            summary::from_full(&facts(state, None).expect("unpaginated projection")),
         );
     }
     report
@@ -71,6 +72,9 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
     }
     let cursor = optional_str(args, "edge_cursor")?;
     let mut report = facts(state, Some((max, cursor)))?;
+    if args.get("max_results").is_some() {
+        page::apply(&mut report, max);
+    }
     report["detail"] = json!("full");
     let budget = crate::operations::token_budget::requested(args)?;
     crate::operations::token_budget::fit(
@@ -116,10 +120,6 @@ pub(crate) fn memberships(state: &RepositoryState) -> Vec<(String, String)> {
         .into_iter()
         .map(|component| (component.path, component.id))
         .collect()
-}
-
-pub(crate) fn root_component_id(state: &RepositoryState) -> String {
-    components::root_id(state)
 }
 
 fn facts(state: &RepositoryState, page: Option<(usize, Option<&str>)>) -> Result<Value, String> {

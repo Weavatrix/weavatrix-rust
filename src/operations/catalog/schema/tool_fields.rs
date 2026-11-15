@@ -8,6 +8,7 @@ pub(super) fn graph_fields(tool: &str) -> Option<&'static [&'static str]> {
         ]),
         "query_graph" => Some(&[
             "question",
+            "query",
             "mode",
             "depth",
             "max_nodes",
@@ -56,6 +57,9 @@ pub(super) fn graph_fields(tool: &str) -> Option<&'static [&'static str]> {
 pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
     match tool {
         "get_dependents" => Some(&[
+            "label",
+            "path",
+            "repository",
             "depth",
             "max_nodes",
             "precision",
@@ -78,6 +82,7 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
         ]),
         "git_history" => Some(&[
             "revision",
+            "path",
             "months",
             "max_commits",
             "min_pair_count",
@@ -98,6 +103,7 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "left",
             "right",
         ]),
+        "git_fetch" => Some(&["ref"]),
         "verified_change" => Some(&[
             "phase",
             "base_ref",
@@ -186,7 +192,13 @@ pub(super) fn source_and_api_fields(tool: &str) -> Option<&'static [&'static str
             "after",
             "token_budget",
         ]),
-        "list_endpoints" => Some(&["method", "path", "max_results", "include_classified"]),
+        "list_endpoints" => Some(&[
+            "method",
+            "path",
+            "repository",
+            "max_results",
+            "include_classified",
+        ]),
         "trace_endpoint" => Some(&[
             "method",
             "match",

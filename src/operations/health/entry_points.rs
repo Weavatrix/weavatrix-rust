@@ -37,6 +37,26 @@ pub(super) fn entry_points(state: &RepositoryState) -> Vec<NodeIndex> {
     ] {
         declared.insert(conventional.to_owned());
     }
+    // Go commands live at `cmd/<name>/main.go`, and `func main` is the entry
+    // even when the file is not named by a manifest.
+    for node in state.graph().nodes() {
+        if node.kind == NodeKind::File {
+            let name = std::path::Path::new(&node.label)
+                .file_name()
+                .and_then(|value| value.to_str());
+            if name == Some("main.go") {
+                declared.insert(node.label.clone());
+            }
+            continue;
+        }
+        if node.kind == NodeKind::Function
+            && node.label == "main"
+            && let Some(path) = crate::operations::node_path(node)
+            && go_source(path)
+        {
+            declared.insert(path.to_owned());
+        }
+    }
     state
         .graph()
         .nodes()
@@ -163,4 +183,10 @@ fn collect_json_paths(value: Option<&Value>, output: &mut BTreeSet<String>) {
 
 fn normalized_entry(path: &str) -> String {
     path.trim_start_matches("./").replace('\\', "/")
+}
+
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+fn go_source(path: &str) -> bool {
+    // A Go entry file is named `.go`. `Main.GO` is a different file.
+    path.ends_with(".go")
 }

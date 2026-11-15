@@ -16,7 +16,8 @@ repositories: the call fails instead of answering about the wrong root.
   source position. Use these when a name is overloaded or re-exported;
   unresolved stays unresolved.
 - `query_graph`, `shortest_path`, `get_dependents`: bounded traversal.
-- `search_code`, `read_source`: lexical and source confirmation.
+- `search_code`, `read_source`: lexical and source confirmation. `search_code`
+  reads the resident content index after the first search in the process.
 
 ## Change and history
 
@@ -25,6 +26,9 @@ repositories: the call fails instead of answering about the wrong root.
 - `git_history`: churn and co-change in one repository.
 - `git_read_blob`: the file as it was - bounded UTF-8 content at a revision
   or blob OID after a diff, without a checkout; binary blobs are refused.
+- `git_fetch`: shallow-clone one URL at one ref into a cache and return
+  `checkout`. Depth is 1. The process root stays pinned. `git_history` still
+  reads the active repository.
 - `cross_repo_git`: histories, shared commits, or diffs across repositories.
 - `verified_change`: composite plan/verify evidence envelope.
 
@@ -55,8 +59,9 @@ repositories: the call fails instead of answering about the wrong root.
 
 - `list_known_repos`: roots that already have an in-process graph.
 - `open_repo`, `rebuild_graph`: process-local retarget and refresh.
-- `vector_search`, `semantic_link`, `seo_link_suggestions`, `memory_context`:
-  supplied-vector and supplied-event workflows.
+- `semantic_link`: rank a text query with `weavatrix-token-hash-v1`, or link
+  caller-supplied embeddings. `vector_search`, `seo_link_suggestions`, and
+  `memory_context` are library methods and are not MCP tools.
 - `n8n_inventory`, `n8n_trace`, `n8n_context`: exported n8n workflows after
   JSON parse. Walk `flows_to` and `depends_on_output` separately; missing
   subworkflows are not provided, not deleted.

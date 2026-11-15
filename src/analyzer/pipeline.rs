@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use weavatrix_scan::{
     ContentDiscoveryMode, ContentFileStatus, ContentVisitControl, ContentVisitEvent, EvidenceMode,
-    ScanOptions, ScanReport, Scanner,
+    NamedFileTypes, ScanOptions, ScanReport, Scanner,
 };
 
 /// Runs `fetch` across available cores and restores index order before the
@@ -214,6 +214,32 @@ impl Analyzer {
             .max(crate::language::DIFY_DEFAULT_FILE_BYTES);
         options.content_discovery = ContentDiscoveryMode::BufferedParallel;
         options.evidence = EvidenceMode::SelectedFiles;
+        // Negations flip to Ignore in weavatrix-scan and do not set has_includes,
+        // so the rest of the tree stays. Copies under agent worktrees are not a second product.
+        options.override_rules.extend(
+            [
+                "!.worktrees",
+                "!.worktrees/**",
+                "!**/.worktrees/**",
+                "!.claude/worktrees",
+                "!.claude/worktrees/**",
+                "!**/.claude/worktrees/**",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        );
+        options.file_types = NamedFileTypes::new()
+            .with_globs(
+                "native-build",
+                [
+                    "CMakeLists.txt",
+                    "Makefile",
+                    "makefile",
+                    "meson.build",
+                    "conanfile.txt",
+                ],
+            )
+            .select(["native-build"]);
         options
     }
 }
