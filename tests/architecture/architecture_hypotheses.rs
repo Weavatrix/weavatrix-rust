@@ -180,6 +180,113 @@ fn inherent_rust_impl_does_not_invent_a_port_implementation() {
     );
 }
 
+#[test]
+fn detection_names_the_ranked_style_and_ignores_the_declared_contract() {
+    let fixture = GitFixture::new();
+    fixture.write(
+        ".weavatrix/architecture.json",
+        r#"{"style":"microservices"}"#,
+    );
+    fixture.write("src/domain/index.js", "export const model = 1;\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let early = tools::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let detection = &early["architecture_hypotheses"]["detection"];
+    assert!(detection["architecture"]["name"].is_null(), "{early}");
+    assert_eq!(detection["architecture"]["status"], "INSUFFICIENT_EVIDENCE");
+    assert_eq!(detection["health"]["status"], "INSUFFICIENT_EVIDENCE");
+    assert_eq!(detection["rule_table"], "weavatrix.architecture-rules.v1");
+    assert!(detection["patterns"].as_array().unwrap().is_empty());
+    fixture.write(
+        "src/application/index.js",
+        "import { model } from '../domain/index.js';\nexport const useCase = model;\n",
+    );
+    fixture.write(
+        "src/infra/index.js",
+        "import { useCase } from '../application/index.js';\nexport const store = useCase;\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let detection = &report["architecture_hypotheses"]["detection"];
+    assert_eq!(detection["architecture"]["name"], "onion", "{report}");
+    assert_eq!(detection["architecture"]["status"], "CANDIDATE");
+    assert_eq!(
+        detection["architecture"]["organization"]["name"],
+        "modular_source"
+    );
+    assert_eq!(
+        detection["architecture"]["organization"]["status"],
+        "SUPPORTED"
+    );
+    assert_eq!(
+        report["architecture_hypotheses"]["hypotheses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+}
+
+#[test]
+fn detection_pattern_cues_name_repository_and_mvc() {
+    let fixture = GitFixture::new();
+    fixture.write("src/models/index.js", "export const model = 1;\n");
+    fixture.write("src/views/index.js", "export const view = 1;\n");
+    fixture.write("src/controllers/index.js", "export const controller = 1;\n");
+    fixture.write(
+        "src/ports/repository.ts",
+        "export interface OrderRepository { load(): string; }\n",
+    );
+    fixture.write("src/commands/index.ts", "export const command = 1;\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let patterns = report["architecture_hypotheses"]["detection"]["patterns"]
+        .as_array()
+        .unwrap();
+    let mvc = patterns.iter().find(|item| item["name"] == "mvc").unwrap();
+    let repository = patterns
+        .iter()
+        .find(|item| item["name"] == "repository")
+        .unwrap();
+    assert_eq!(mvc["status"], "CANDIDATE", "{report}");
+    let detection = &report["architecture_hypotheses"]["detection"];
+    assert_eq!(detection["architecture"]["name"], "mvc", "{report}");
+    assert_eq!(detection["health"]["status"], "CANDIDATE", "{report}");
+    assert_eq!(repository["status"], "CANDIDATE", "{report}");
+    assert!(
+        repository["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| { item["cue"] == "segment" && item["match"] == "repository" })
+    );
+    assert!(patterns.iter().all(|item| item["name"] != "cqrs"));
+}
+
+#[test]
+#[cfg(feature = "lang-rust")]
+fn detection_implemented_repository_trait_is_supported() {
+    let fixture = GitFixture::new();
+    fixture.write("src/lib.rs", "pub mod ports; pub mod adapters;\n");
+    fixture.write(
+        "src/ports/mod.rs",
+        "pub trait Repository { fn load(&self) -> u32; }\n",
+    );
+    fixture.write(
+        "src/adapters/mod.rs",
+        "use crate::ports::Repository;\npub struct Memory;\nimpl Repository for Memory { fn load(&self) -> u32 { 1 } }\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let patterns = report["architecture_hypotheses"]["detection"]["patterns"]
+        .as_array()
+        .unwrap();
+    let repository = patterns
+        .iter()
+        .find(|item| item["name"] == "repository")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(repository["status"], "SUPPORTED", "{report}");
+}
+
 fn hypothesis<'report>(report: &'report Value, name: &str) -> &'report Value {
     report["architecture_hypotheses"]["hypotheses"]
         .as_array()

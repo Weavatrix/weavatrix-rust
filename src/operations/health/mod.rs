@@ -20,6 +20,7 @@ mod test_evidence;
 
 pub(super) use audit::audit;
 pub(super) use clones::duplicates;
+pub(in crate::operations) use clones::{ServiceRepo, service_repos};
 pub(super) use coverage::coverage;
 pub(super) use cycles::runtime_dependency_cycles;
 pub(super) use dead_code::dead_code;

@@ -61,7 +61,7 @@ pub(super) fn suppress(
     Ok((families, suppression))
 }
 
-fn is_boilerplate(path: &str) -> bool {
+pub(super) fn is_boilerplate(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let file = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
     [

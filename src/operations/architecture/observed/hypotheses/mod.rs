@@ -1,7 +1,16 @@
 //! Conservative, deterministic style hypotheses from captured source evidence.
 //! Directory names nominate roles; they never establish an architecture alone.
 
+mod cues;
+mod detect;
+mod gaps;
+mod infer;
+mod layout;
+mod names;
 mod patterns;
+mod rules;
+mod scan;
+mod shape;
 
 use super::components::Component;
 use crate::engine::RepositoryState;
@@ -87,21 +96,26 @@ pub(super) fn analyze(
             context.core_interfaces.insert(path.to_owned());
         }
     }
-    let hypotheses = vec![
+    let mut hypotheses = vec![
         patterns::modular(&context),
         patterns::onion(&context),
         patterns::ports_and_adapters(&context),
         patterns::layered(&context),
         patterns::microservices(&context),
     ];
-    json!({
+    let detection = detect::report(state, &mut hypotheses, complete);
+    let mut report = json!({
         "schema_version": "weavatrix.architecture-hypotheses.v1",
         "scope": {"kind": "repository", "path": ""},
         "method": "deterministic static inference from captured files and full typed graph; declared contract style ignored",
         "dimensions": ["source_organization", "dependency_direction", "ports_and_adapters", "deployment"],
         "hypotheses": hypotheses,
-        "note": "Statuses concern observed structure, not architectural intent or runtime deployment. Candidate roles from path names are weak signals."
-    })
+        "note": "Statuses concern observed structure, not architectural intent or runtime deployment. Candidate roles from path names are weak signals. detection names one style and the patterns whose rule-table cues hit, including a shape when the title is different. detection.health summarizes the style, proved patterns, named patterns, and open gaps. Uncontrolled code is counted there and does not by itself raise health. Style smells stay on health.smells. architecture.idiom names a language layout when that language and its folders are present, and it names the style only after ranked styles miss. repositories, one to eight, adds detection.services with nodes, package links, a topology, gaps, and weak spots."
+    });
+    if let Some(object) = report.as_object_mut() {
+        object.insert("detection".to_owned(), detection);
+    }
+    report
 }
 
 impl Context {
@@ -143,35 +157,47 @@ impl Context {
 
 fn role(path: &str) -> Role {
     let segments = path.split('/').collect::<Vec<_>>();
-    if segments
-        .iter()
-        .any(|part| matches!(*part, "ports" | "port" | "interfaces"))
-    {
+    if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "ports" | "port" | "interfaces" | "interface" | "contracts" | "contract"
+        )
+    }) {
         Role::Port
-    } else if segments
-        .iter()
-        .any(|part| matches!(*part, "domain" | "entities"))
-    {
+    } else if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "domain" | "entities" | "entity" | "models" | "model" | "core"
+        )
+    }) {
         Role::Domain
-    } else if segments
-        .iter()
-        .any(|part| matches!(*part, "application" | "usecases" | "use_cases"))
-    {
+    } else if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "application" | "usecases" | "use_cases" | "usecase" | "services" | "service"
+        )
+    }) {
         Role::Application
-    } else if segments
-        .iter()
-        .any(|part| matches!(*part, "adapters" | "adapter"))
-    {
+    } else if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "adapters" | "adapter" | "gateways" | "gateway" | "integrations" | "integration"
+        )
+    }) {
         Role::Adapter
-    } else if segments
-        .iter()
-        .any(|part| matches!(*part, "infra" | "infrastructure" | "persistence"))
-    {
+    } else if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "infra" | "infrastructure" | "persistence" | "database" | "storage" | "db"
+        )
+    }) {
         Role::Outer
-    } else if segments
-        .iter()
-        .any(|part| matches!(*part, "api" | "http" | "cli" | "handlers"))
-    {
+    } else if segments.iter().any(|part| {
+        matches!(
+            *part,
+            "api" | "http" | "cli" | "handlers" | "handler" | "cmd" | "routes" | "server"
+        )
+    }) {
         Role::Entry
     } else {
         Role::Other

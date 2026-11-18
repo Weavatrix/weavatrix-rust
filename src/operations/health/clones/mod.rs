@@ -15,11 +15,17 @@ use {
 };
 
 #[cfg(feature = "clone")]
+mod depends;
+#[cfg(feature = "clone")]
 mod families;
 #[cfg(feature = "clone")]
 mod low_signal;
 #[cfg(feature = "clone")]
 mod render;
+#[cfg(feature = "clone")]
+mod repos;
+#[cfg(feature = "clone")]
+mod sources;
 #[cfg(feature = "clone")]
 mod spans;
 #[cfg(feature = "clone")]
@@ -27,11 +33,45 @@ mod strings;
 #[cfg(feature = "clone")]
 mod threshold;
 
+pub(in crate::operations) struct ServiceRepo {
+    pub name: String,
+    pub root: std::path::PathBuf,
+}
+
+#[cfg(feature = "clone")]
+pub(in crate::operations) fn service_repos(
+    value: &Value,
+) -> Result<(Vec<ServiceRepo>, Vec<Value>), String> {
+    let repos = repos::open_repositories(value)?;
+    let links = depends::links(&repos);
+    let listed = repos
+        .into_iter()
+        .map(|repo| ServiceRepo {
+            name: repo.name,
+            root: repo.root,
+        })
+        .collect();
+    Ok((listed, links))
+}
+
+#[cfg(not(feature = "clone"))]
+pub(in crate::operations) fn service_repos(
+    _value: &Value,
+) -> Result<(Vec<ServiceRepo>, Vec<Value>), String> {
+    Err("clone capability is not compiled".to_owned())
+}
+
 #[cfg(feature = "clone")]
 pub(in crate::operations) fn duplicates(
     state: &RepositoryState,
     args: &Value,
 ) -> Result<Value, String> {
+    if args
+        .get("repositories")
+        .is_some_and(|value| !value.is_null())
+    {
+        return repos::across(state, args);
+    }
     let detector = clone_detector(args)?;
     let mut report = RepositoryCloneDetector::new(detector)
         .detect(state.root())

@@ -203,10 +203,15 @@ pub(super) fn layered(ctx: &Context) -> Value {
 }
 
 pub(super) fn microservices(ctx: &Context) -> Value {
+    let status = if ctx.packages >= 2 {
+        "CANDIDATE"
+    } else {
+        "INSUFFICIENT_EVIDENCE"
+    };
     hypothesis(
         "microservices",
         "deployment",
-        "INSUFFICIENT_EVIDENCE",
+        status,
         &[
             "independently deployed services",
             "separate runtime boundaries and communication evidence",

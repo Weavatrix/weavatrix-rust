@@ -7,7 +7,9 @@ mod edges;
 mod hypotheses;
 mod packages;
 mod page;
+mod services;
 mod summary;
+mod topology;
 
 use crate::engine::RepositoryState;
 use crate::model::digest::sha3_256;
@@ -28,7 +30,13 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
     reject_unknown_arguments(
         "architecture_inventory",
         args,
-        &["detail", "max_results", "edge_cursor", "token_budget"],
+        &[
+            "detail",
+            "max_results",
+            "edge_cursor",
+            "token_budget",
+            "repositories",
+        ],
     )?;
     let detail = optional_str(args, "detail")?.unwrap_or_else(|| {
         if args.get("max_results").is_some() || args.get("edge_cursor").is_some() {
@@ -64,6 +72,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         {
             report["status"] = json!("INCOMPLETE");
         }
+        services::attach(&mut report, args)?;
         return Ok(report);
     }
     let max = optional_u64(args, "max_results")?.unwrap_or(200).min(500) as usize;
@@ -112,6 +121,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
     {
         report["status"] = json!("INCOMPLETE");
     }
+    services::attach(&mut report, args)?;
     Ok(report)
 }
 

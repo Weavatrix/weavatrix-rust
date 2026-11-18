@@ -12,6 +12,7 @@ pub(super) fn health_fields(tool: &str) -> Option<&'static [&'static str]> {
             "include_declarative",
             "include_strings",
             "top_n",
+            "repositories",
         ]),
         "find_dead_code" => Some(&[
             "path",
@@ -111,7 +112,13 @@ pub(super) fn occurrence_fields(tool: &str) -> Option<&'static [&'static str]> {
 
 pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
     match tool {
-        "architecture_inventory" => Some(&["detail", "max_results", "edge_cursor", "token_budget"]),
+        "architecture_inventory" => Some(&[
+            "detail",
+            "max_results",
+            "edge_cursor",
+            "token_budget",
+            "repositories",
+        ]),
         "rebuild_graph" => Some(&["mode", "precision", "scope"]),
         "get_architecture_contract" => Some(&[
             "action",

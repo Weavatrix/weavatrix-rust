@@ -27,9 +27,13 @@ impl SourceCache {
 
 pub(super) fn trim_pairs(root: &Path, pairs: &mut [ClonePair], cache: &mut SourceCache) {
     for pair in pairs {
-        trim_location(root, &mut pair.left, cache);
-        trim_location(root, &mut pair.right, cache);
+        trim_one(root, &mut pair.left, cache);
+        trim_one(root, &mut pair.right, cache);
     }
+}
+
+pub(super) fn trim_one(root: &Path, location: &mut CloneLocation, cache: &mut SourceCache) {
+    trim_location(root, location, cache);
 }
 
 fn trim_location(root: &Path, location: &mut CloneLocation, cache: &mut SourceCache) {
@@ -128,5 +132,141 @@ mod tests {
     #[test]
     fn a_match_inside_a_single_line_keeps_the_raw_span() {
         assert!(whole_lines(SOURCE, span(7, 11, 1, 1)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod cross_repo {
+    use crate::{Weavatrix, tools};
+    use blazingly_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn several_repositories_report_the_shared_function_and_the_package_link() {
+        let scratch = temp_root();
+        let left = scratch.0.join("left-repo");
+        let right = scratch.0.join("right-repo");
+        let other = scratch.0.join("other-repo");
+        let body = shared_source();
+        write(
+            &left,
+            "Cargo.toml",
+            "[package]\nname = \"left-lib\"\nversion = \"0.1.0\"\n",
+        );
+        write(&left, "src/lib.rs", &body);
+        write(
+            &right,
+            "Cargo.toml",
+            "[package]\nname = \"right-app\"\nversion = \"0.1.0\"\n\n[dependencies]\nleft-lib = \"0.1.0\"\n",
+        );
+        write(&right, "src/app.rs", &body);
+        write(&other, "src/main.rs", "pub fn other() -> i32 {\n    1\n}\n");
+        let mut engine = Weavatrix::open(&left).unwrap();
+        let mut arguments = json!({"min_tokens": 20, "top_n": 10});
+        arguments.as_object_mut().unwrap().insert(
+            "repositories".to_owned(),
+            Value::Array(vec![
+                named(&left, "left-repo"),
+                named(&right, "right-repo"),
+                named(&other, "other-repo"),
+            ]),
+        );
+        let report = tools::call(&mut engine, "find_duplicates", arguments).unwrap();
+        assert_eq!(report["repositories"].as_array().map(Vec::len), Some(3));
+        let pairs = report["pairs"].as_array().unwrap();
+        assert!(
+            pairs.iter().any(|pair| {
+                pair["cross_repository"].as_bool() == Some(true)
+                    && paths(pair).contains(&"src/lib.rs")
+                    && paths(pair).contains(&"src/app.rs")
+            }),
+            "{report:?}"
+        );
+        assert!(
+            report["dependencies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|link| {
+                    link["from"].as_str() == Some("right-repo")
+                        && link["to"].as_str() == Some("left-repo")
+                        && link["ecosystem"].as_str() == Some("cargo")
+                        && link["package"].as_str() == Some("left-lib")
+                }),
+            "{report:?}"
+        );
+        assert!(report["cross_repository_pairs"].as_u64().unwrap() >= 1);
+        let alone = tools::call(&mut engine, "find_duplicates", json!({})).unwrap();
+        assert!(alone.get("repositories").is_none());
+        assert!(alone.get("dependencies").is_none());
+        let skipped = tools::call(
+            &mut engine,
+            "find_duplicates",
+            json!({"repositories": null}),
+        )
+        .unwrap();
+        assert!(skipped.get("dependencies").is_none());
+        let empty =
+            tools::call(&mut engine, "find_duplicates", json!({"repositories": []})).unwrap_err();
+        assert!(empty.contains("must not be empty"), "{empty}");
+        let too_many = tools::call(
+            &mut engine,
+            "find_duplicates",
+            json!({"repositories": ["a", "b", "c", "d", "e", "f", "g", "h", "i"]}),
+        )
+        .unwrap_err();
+        assert!(too_many.contains("at most 8"), "{too_many}");
+    }
+
+    fn paths(pair: &Value) -> Vec<&str> {
+        ["left", "right"]
+            .into_iter()
+            .filter_map(|side| pair.get(side)?.get("path")?.as_str())
+            .collect()
+    }
+
+    fn named(path: &Path, name: &str) -> Value {
+        let mut item = json!({"name": name});
+        item.as_object_mut()
+            .unwrap()
+            .insert("path".to_owned(), json!(path.display().to_string()));
+        item
+    }
+
+    fn shared_source() -> String {
+        let mut body = String::from("pub fn shared_work(value: i32) -> i32 {\n");
+        for step in 0..36 {
+            let _ = std::fmt::Write::write_fmt(
+                &mut body,
+                format_args!("    let step_{step} = value.wrapping_add({step});\n"),
+            );
+        }
+        body.push_str("    step_0.wrapping_add(step_1)\n}\n");
+        body
+    }
+
+    fn write(root: &Path, relative: &str, text: &str) {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn temp_root() -> Scratch {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let path =
+            std::env::temp_dir().join(format!("weavatrix-cross-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Scratch(path)
     }
 }
