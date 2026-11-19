@@ -73,6 +73,8 @@ pub(super) fn path_class(path: &str) -> PathClass {
     if is_tool_configuration(&segments, file) {
         return PathClass::Classified;
     }
+    let segments = rust_module_aware(segments, file);
+    let has = |names: &[&str]| segments.iter().any(|segment| names.contains(segment));
     // CI and packaging descriptors are executed by a platform, never imported.
     if segments.first() == Some(&".github")
         || segments.first() == Some(&".gitlab")
@@ -102,6 +104,31 @@ pub(super) fn path_class(path: &str) -> PathClass {
         return PathClass::Classified;
     }
     PathClass::Product
+}
+
+/// Below a Rust crate's `src/` every directory is a module path, and Cargo
+/// never writes CI, docs, script or build output there: `src/operations/ci/`
+/// is product code. Those location names are dropped below `src/`, so only
+/// content names (`generated`, `mock`, ...) still classify a Rust module.
+fn rust_module_aware<'a>(segments: Vec<&'a str>, file: &str) -> Vec<&'a str> {
+    const LOCATIONS: &str = "build ci deploy dist docs helm k8s script scripts temp workflows";
+    let last = segments.len().saturating_sub(1);
+    match segments[..last]
+        .iter()
+        .position(|segment| *segment == "src")
+    {
+        Some(source) if Path::new(file).extension().is_some_and(|ext| ext == "rs") => segments
+            .iter()
+            .enumerate()
+            .filter(|(index, segment)| {
+                *index <= source
+                    || *index == last
+                    || !LOCATIONS.split(' ').any(|name| name == **segment)
+            })
+            .map(|(_, segment)| *segment)
+            .collect(),
+        _ => segments,
+    }
 }
 
 /// Generated, vendored, mock/mockup, documentation and build-support content:

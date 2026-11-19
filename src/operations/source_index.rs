@@ -1,3 +1,5 @@
+use crate::engine::RepositoryState;
+use roots::{Roots, filesystem, first_by_path, scan_options};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -5,30 +7,43 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use weavatrix_search::{
     IndexOptions, LiveIndex, LiveIndexOptions, SearchOptions, SearchQuery, SearchReport,
-    SearchWarning, SearchWarningKind, Searcher, recommended_scan_options,
+    SearchWarning, SearchWarningKind,
 };
+
+#[path = "source_search/roots.rs"]
+mod roots;
 
 /// One resident index per repository for the life of this process.
 ///
 /// The first `search_code` builds it. Later calls read that snapshot.
 /// A graph refresh must not drop it, so it stays here rather than on
-/// `RepositoryState`.
-static RESIDENT: OnceLock<Mutex<BTreeMap<PathBuf, LiveIndex>>> = OnceLock::new();
+/// `RepositoryState`. It is rebuilt only when its nested roots change.
+static RESIDENT: OnceLock<Mutex<Resident>> = OnceLock::new();
+
+/// Each repository's resident index with the nested roots it was started on.
+type Resident = BTreeMap<PathBuf, (Vec<String>, LiveIndex)>;
 
 pub(super) fn execute(
-    root: &Path,
+    state: &RepositoryState,
     query: SearchQuery,
     options: &SearchOptions,
     glob: Option<&str>,
 ) -> Result<SearchReport, String> {
+    let files = state.scan_report().files.iter();
+    let roots = Roots {
+        root: state.root(),
+        nested: crate::analyzer::scan_policy::nested_output_directories(
+            files.map(|file| file.relative.as_str()),
+        ),
+    };
     let glob = glob.map(str::trim).filter(|pattern| !pattern.is_empty());
     if let Some(glob) = glob {
-        return execute_glob(root, query, options, glob);
+        return execute_glob(&roots, query, options, glob);
     }
-    match resident(root, query.clone(), options.clone()) {
+    match resident(&roots, query.clone(), options.clone()) {
         Ok(report) => Ok(report),
         Err(error) => {
-            let mut report = filesystem(root, query, options, None)?;
+            let mut report = filesystem(&roots, query, options, None)?;
             report.warnings.push(SearchWarning {
                 path: String::new(),
                 kind: SearchWarningKind::Limit,
@@ -40,7 +55,7 @@ pub(super) fn execute(
 }
 
 fn execute_glob(
-    root: &Path,
+    roots: &Roots<'_>,
     query: SearchQuery,
     options: &SearchOptions,
     glob: &str,
@@ -49,14 +64,14 @@ fn execute_glob(
     let widened = options
         .clone()
         .with_max_results(asked.saturating_mul(32).clamp(asked, 10_000));
-    let Ok(mut report) = resident(root, query.clone(), widened) else {
-        return filesystem(root, query, options, Some(glob));
+    let Ok(mut report) = resident(roots, query.clone(), widened) else {
+        return filesystem(roots, query, options, Some(glob));
     };
     report
         .matches
         .retain(|item| path_matches_glob(&item.path, glob));
     if report.truncated && report.matches.len() < asked {
-        return filesystem(root, query, options, Some(glob));
+        return filesystem(roots, query, options, Some(glob));
     }
     if report.matches.len() > asked {
         report.matches.truncate(asked);
@@ -135,28 +150,40 @@ fn glob_match(text: &[u8], pattern: &[u8]) -> bool {
 }
 
 fn resident(
-    root: &Path,
+    roots: &Roots<'_>,
     query: SearchQuery,
     options: SearchOptions,
 ) -> Result<SearchReport, String> {
-    let key = canonical_root(root);
+    let key = canonical_root(roots.root);
     let indexes = RESIDENT.get_or_init(|| Mutex::new(BTreeMap::new()));
     let mut guard = indexes
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !guard.contains_key(&key) {
-        guard.insert(key.clone(), open_live(&key)?);
+    if guard
+        .get(&key)
+        .is_none_or(|(nested, _)| *nested != roots.nested)
+    {
+        // Stop the old index before a new one takes its directory.
+        guard.remove(&key);
+        let started = open_live(&key, roots)?;
+        guard.insert(key.clone(), (roots.nested.clone(), started));
     }
-    let Some(index) = guard.get(&key) else {
+    let Some((_, index)) = guard.get(&key) else {
         return Err("resident search index disappeared before the query".to_owned());
     };
-    index
-        .search(query, options)
-        .map_err(|error| error.to_string())
+    let asked = options.max_results;
+    let report = index
+        .search(query.clone(), options.clone())
+        .map_err(|error| error.to_string())?;
+    first_by_path(report, roots, asked, |widest| {
+        index
+            .search(query, options.with_max_results(widest))
+            .map_err(|error| error.to_string())
+    })
 }
 
-fn open_live(root: &Path) -> Result<LiveIndex, String> {
-    let directory = index_directory(root);
+fn open_live(key: &Path, roots: &Roots<'_>) -> Result<LiveIndex, String> {
+    let directory = index_directory(key);
     std::fs::create_dir_all(&directory).map_err(|error| {
         format!(
             "cannot create search index directory {}: {error}",
@@ -164,29 +191,12 @@ fn open_live(root: &Path) -> Result<LiveIndex, String> {
         )
     })?;
     let index_path = directory.join("index");
-    let roots = [root.to_path_buf()];
-    let scan = recommended_scan_options(&roots, &SearchOptions::default());
+    let scan = scan_options(roots.root, &SearchOptions::default(), None);
     // Rebuild once per process so edits made while this process was down are
     // not served from the previous snapshot. The watcher covers edits after that.
     let live = LiveIndexOptions::default();
-    LiveIndex::start(index_path, roots, scan, IndexOptions::default(), live)
+    LiveIndex::start(index_path, roots.all(), scan, IndexOptions::default(), live)
         .map_err(|error| error.to_string())
-}
-
-fn filesystem(
-    root: &Path,
-    query: SearchQuery,
-    options: &SearchOptions,
-    glob: Option<&str>,
-) -> Result<SearchReport, String> {
-    let mut searcher = Searcher::new(root, query).options(options.clone());
-    if let Some(glob) = glob {
-        let roots = [root.to_path_buf()];
-        let mut scan = recommended_scan_options(&roots, options);
-        scan.override_rules.push(glob.to_owned());
-        searcher = searcher.scan_options(scan);
-    }
-    searcher.search().map_err(|error| error.to_string())
 }
 
 fn canonical_root(root: &Path) -> PathBuf {

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- One directory policy for every repository walk: the graph build and
+  refresh, `search_code`, `find_duplicates`, and revision blobs for
+  `change_impact`, `graph_diff`, `select_tests` and `verified_change`.
+  `build`, `dist` and `coverage` are skipped only directly under the
+  repository root, so a nested module such as `src/operations/build/` is in
+  the graph, the search index and every tool. Package stores, environments,
+  VCS metadata, `target` and agent worktrees stay out at any depth.
+- `graph_stats.scan_exclusions` lists skipped directories that hold readable
+  files and that Git does not ignore; `module_map` and `run_audit.scope` carry
+  it when it is not empty. `run_audit.scope` also counts production, test and
+  classified files and names the largest classified directories. Rust modules
+  under `src/` named `build`, `ci`, `docs` or `scripts` count as product code.
+- Worktree changes match `git diff <base>`: a CRLF checkout of an LF blob is
+  no change under `core.autocrlf` (read from the system config of the `git`
+  on `PATH`, including Scoop and portable installs) or a `text`/`eol`
+  attribute; a tracked file that is ignored since and edited is still a
+  change. `graph_diff` compares such files without their byte length and
+  source fingerprints instead of reporting every declaration as changed.
+- `find_duplicates` gives files under nested `build`/`dist`/`coverage` a
+  function-fragment pass (`statistics.nested_output_files`) and reports pairs
+  dropped inside agent worktrees as `suppressed.policy_excluded_pairs`.
+- A truncated `search_code` answer over nested roots keeps the first matches
+  by repository path.
 ## 2.17.17 - 2026-11-13
 
 - `rebuild_graph` applies `mode`, `precision`, and `scope`. `full` parses every
