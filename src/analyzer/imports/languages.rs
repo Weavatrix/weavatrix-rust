@@ -85,15 +85,23 @@ fn rust_candidates(
     match segments[0] {
         "crate" => {
             segments.remove(0);
-            let root = rust_src_root(source);
+            let root = if cargo_target_root(source) {
+                source
+                    .parent()
+                    .unwrap_or_else(|| Path::new(""))
+                    .to_path_buf()
+            } else {
+                rust_src_root(source)
+            };
             roots.push(root.clone());
             crate_roots.push(root);
         }
         "self" => {
             segments.remove(0);
-            let module = rust_module_dir(source);
-            roots.push(module.clone());
-            crate_roots.push(module);
+            for module in rust_module_dirs(source) {
+                roots.push(module.clone());
+                crate_roots.push(module);
+            }
         }
         "super" => {
             let mut module = rust_module_dir(source);
@@ -105,7 +113,7 @@ fn rust_candidates(
             crate_roots.push(module);
         }
         first => {
-            roots.push(rust_module_dir(source));
+            roots.extend(rust_module_dirs(source));
             roots.push(rust_src_root(source));
             if let Some(root) = rust_roots.get(&normalize_crate(first)) {
                 let mut member = segments.clone();
@@ -171,6 +179,38 @@ fn rust_src_root(source: &Path) -> PathBuf {
                     .to_path_buf();
             }
         }
+    }
+}
+
+/// The directories whose children are this module's submodules, most likely
+/// first. A Cargo target root other than `src/lib.rs` and `src/main.rs`
+/// (`tests/it.rs`, `src/bin/tool.rs`, `benches/b.rs`, `examples/e.rs`) owns
+/// its directory the way `mod.rs` does. Another test root may also declare it
+/// as a module, so its file-named directory still follows.
+fn rust_module_dirs(source: &Path) -> Vec<PathBuf> {
+    let module = rust_module_dir(source);
+    match source.parent() {
+        Some(parent) if parent != module && cargo_target_root(source) => {
+            vec![parent.to_path_buf(), module]
+        }
+        _ => vec![module],
+    }
+}
+
+/// Whether Cargo discovers this file as the root of its own target.
+fn cargo_target_root(source: &Path) -> bool {
+    let Some(parent) = source.parent() else {
+        return false;
+    };
+    match parent.file_name().and_then(|name| name.to_str()) {
+        Some("bin") => parent
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "src"),
+        Some("tests" | "benches" | "examples") => {
+            !parent.components().any(|part| part.as_os_str() == "src")
+        }
+        _ => false,
     }
 }
 

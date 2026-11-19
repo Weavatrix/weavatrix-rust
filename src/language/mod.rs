@@ -130,8 +130,8 @@ pub struct SymbolLocator {
 pub struct ReferenceFact {
     pub name: String,
     pub kind: EdgeKind,
-    /// Receiver written before the referenced name, when the source used a
-    /// qualified/member form such as `JSON.parse` or `entry.isFile`.
+    /// Receiver written before the referenced name: `JSON.parse`, `entry.isFile`, or a Rust
+    /// path that keeps its `::` and ends in `::` (`spans::` for `spans::trim_pairs`).
     pub receiver: Option<String>,
     /// Whether the source qualified the reference with a member/path
     /// operator. This remains true for expression receivers such as

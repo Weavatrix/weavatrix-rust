@@ -1,5 +1,7 @@
 use weavatrix_rust::{Analyzer, EdgeKind, Snapshot, SourceInput};
 
+#[path = "analyze_call_resolution/go_scope.rs"]
+mod go_scope;
 #[path = "analyze_call_resolution/python_syntax.rs"]
 mod python_syntax;
 #[path = "analyze_call_resolution/script_scope.rs"]

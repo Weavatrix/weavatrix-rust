@@ -135,6 +135,9 @@ impl AnalysisState {
             }
             let id = node.id.clone();
             self.register_web3_symbol(relative, &symbol.kind, &symbol.name, &id);
+            if let Some(owner) = &symbol.owner {
+                self.symbol_owners.insert(id.clone(), owner.clone());
+            }
             local.insert(
                 locator_key(&symbol.kind, &symbol.name, &symbol.span),
                 id.clone(),

@@ -2,6 +2,7 @@ use super::PendingImport;
 use super::candidates::{expand, typescript_runtime_fallbacks};
 use super::configuration::ScriptResolver;
 use super::languages::{candidate_paths, cargo_package_name, extensions, normalize_crate};
+use super::native::{GoModules, described, go_modules, module_directory};
 use super::paths::{clean_specifier, has_extension};
 use crate::language::Language;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +25,8 @@ pub(super) struct ResolutionContext<'a> {
     rust_roots: BTreeMap<String, String>,
     /// Java classpath index: `com/x/Y.java` suffix -> repository path.
     java_index: BTreeMap<String, String>,
+    /// Go modules the repository's `go.mod` files declare.
+    go_modules: GoModules,
     /// Case-folded path -> unique indexed path, for resolvers that load from
     /// case-insensitive filesystems. `None` marks a case collision.
     folded_files: BTreeMap<String, Option<String>>,
@@ -93,6 +96,11 @@ impl<'a> ResolutionContext<'a> {
                 java_index.insert(key.to_owned(), path.clone());
             }
         }
+        let go_modules = if imports.iter().any(|item| item.language == Language::Go) {
+            go_modules(files, root)
+        } else {
+            GoModules::new()
+        };
         let mut folded_files = BTreeMap::new();
         if imports.iter().any(|item| folding_resolver(&item.language)) {
             for path in files.keys() {
@@ -108,6 +116,7 @@ impl<'a> ResolutionContext<'a> {
             repository_label: repository_label.to_owned(),
             rust_roots,
             java_index,
+            go_modules,
             folded_files,
             script,
         }
@@ -218,21 +227,45 @@ impl<'a> ResolutionContext<'a> {
         result
     }
 
+    /// Workspace crate name -> its root file (`lib.rs`, else `main.rs`).
+    pub(super) fn rust_crate_roots(&self) -> BTreeMap<String, String> {
+        self.rust_roots
+            .iter()
+            .filter_map(|(name, source)| {
+                ["lib.rs", "main.rs"]
+                    .iter()
+                    .map(|root| format!("{source}/{root}"))
+                    .find(|root| self.files.contains_key(root))
+                    .map(|root| (name.clone(), root))
+            })
+            .collect()
+    }
+
+    /// The package directory a Go import names: under a `go.mod` module
+    /// path, else - for code no `go.mod` describes - when its path passes
+    /// through a segment equal to this repository's directory name.
+    pub(super) fn go_directory(&self, item: &PendingImport) -> Option<String> {
+        let target = clean_specifier(&item.import.target);
+        if let Some(directory) = module_directory(&self.go_modules, &target) {
+            return Some(directory);
+        }
+        if described(&self.go_modules, &item.source_path) {
+            return None;
+        }
+        let segments = target.split('/').collect::<Vec<_>>();
+        let position = segments
+            .iter()
+            .position(|segment| *segment == self.repository_label)?;
+        let directory = segments[position + 1..].join("/");
+        (!directory.is_empty()).then_some(directory)
+    }
+
     /// Resolves a Go import to every direct source file of the named package
     /// directory when the path passes through this repository.
     fn go_targets(&self, item: &PendingImport) -> Vec<NodeId> {
-        let target = clean_specifier(&item.import.target);
-        let segments = target.split('/').collect::<Vec<_>>();
-        let Some(position) = segments
-            .iter()
-            .position(|segment| *segment == self.repository_label)
-        else {
+        let Some(directory) = self.go_directory(item) else {
             return Vec::new();
         };
-        let directory = segments[position + 1..].join("/");
-        if directory.is_empty() {
-            return Vec::new();
-        }
         let prefix = format!("{directory}/");
         self.files
             .range::<String, _>((Bound::Included(&prefix), Bound::Unbounded))
