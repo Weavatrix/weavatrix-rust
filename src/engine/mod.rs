@@ -20,7 +20,7 @@ use weavatrix_scan::ScanReport;
 pub(crate) use label_match::LabelMatch;
 pub use parallel::ParallelEngine;
 pub(crate) use rebuild::{KeptBuild, OpenCut};
-pub use repository_state::git_head;
+pub use repository_state::{display_root, git_head};
 
 impl Weavatrix {
     /// Stores a child graph after `rebuild_graph` on a scoped call.

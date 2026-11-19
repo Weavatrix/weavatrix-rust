@@ -1,5 +1,6 @@
 //! JSON schemas for the operation catalog.
 
+mod bounds;
 mod descriptions;
 mod field_types;
 mod optional_sections;

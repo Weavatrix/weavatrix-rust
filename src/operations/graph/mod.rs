@@ -101,8 +101,8 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     };
     // Static per build, not per repository or per call: opt in rather than pay for it every time.
     // evidence counts edges. CURRENT means this loaded snapshot, not a new walk of the disk.
+    // The root and the scan revision are on repository_context; only revision is repeated here.
     let mut report = json!({
-        "repository": state.snapshot().repository,
         "revision": state.snapshot().revision,
         "nodes": state.graph().node_count(),
         "edges": state.graph().edge_count(),
@@ -115,7 +115,6 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "freshness": {
             "state": fresh,
             "basis": "loaded_snapshot",
-            "source_revision": state.snapshot().revision,
             "incremental_hashes_reused": state.scan_report().cache.reused_hashes,
             "content_reads": state.scan_report().cache.content_reads
         },

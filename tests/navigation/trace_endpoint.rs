@@ -215,7 +215,8 @@ fn bounded_trace_keeps_handler_and_marks_truncation() {
         json!({"path": "/api/orders", "method": "POST", "max_nodes": 3}),
     )
     .unwrap();
-    assert_eq!(report["state"], "COMPLETE", "{report}");
+    // A capped walk is never reported as COMPLETE.
+    assert_eq!(report["state"], "INCOMPLETE", "{report}");
     assert_eq!(report["endpoint"]["label"], "POST /api/orders");
     assert!(
         report["truncated"].as_bool().unwrap_or(false)

@@ -1,6 +1,6 @@
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
-use weavatrix_graph::{EdgeIndex, NodeIndex};
+use weavatrix_graph::{EdgeIndex, Graph, NodeIndex};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StopReason {
@@ -36,29 +36,46 @@ pub(crate) struct WalkResult {
     pub stop: StopReason,
 }
 
+/// Most cut hops one answer lists when the caller asks for the frontier.
+pub(super) const FRONTIER_LISTED: usize = 200;
+
 impl WalkResult {
     pub(crate) fn evidence_complete(&self) -> bool {
         self.stop == StopReason::Complete && self.frontier.is_empty()
     }
 
-    pub(super) fn report(&self) -> Value {
+    /// Bounds of the walk. The cut hops are counted on `omitted`; they are
+    /// listed, by node id and relation, only when the caller opts in with
+    /// `include_frontier`, and at most [`FRONTIER_LISTED`] of them.
+    pub(super) fn report(&self, graph: &Graph, include_frontier: bool) -> Value {
         let complete = self.evidence_complete();
-        json!({
+        let listed = if include_frontier {
+            self.frontier.len().min(FRONTIER_LISTED)
+        } else {
+            0
+        };
+        let mut report = json!({
             "execution_status": "OK",
             "evidence_completeness": if complete { "COMPLETE" } else { "INCOMPLETE" },
             "stop_reason": self.stop.as_str(),
             "mode": "witness",
-            "frontier": self.frontier.iter().map(|hop| {
-                json!({
-                    "from": hop.from.index(),
-                    "to": hop.to.index(),
-                    "edge": hop.edge.index()
-                })
-            }).collect::<Vec<_>>(),
             "omitted": {
                 "count": self.frontier.len(),
-                "count_is_exact": complete
+                "count_is_exact": complete,
+                "listed": listed
             }
-        })
+        });
+        if include_frontier && let Some(object) = report.as_object_mut() {
+            let id = |index: NodeIndex| graph.node_at(index).map(|node| node.id.as_str());
+            let hops = self.frontier.iter().take(FRONTIER_LISTED).map(|hop| {
+                json!({
+                    "from": id(hop.from),
+                    "to": id(hop.to),
+                    "relation": graph.edge_at(hop.edge).map(|edge| edge.kind.as_str())
+                })
+            });
+            object.insert("frontier".to_owned(), json!(hops.collect::<Vec<_>>()));
+        }
+        report
     }
 }

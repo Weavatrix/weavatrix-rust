@@ -33,6 +33,17 @@ pub(super) fn report(args: &Value, model: &BuildModel) -> Result<Value, String> 
         .iter()
         .flat_map(|workspace| &workspace.members)
         .any(|member| member.tasks.len() > 50);
+    let dependencies_truncated = model
+        .workspaces
+        .iter()
+        .flat_map(|workspace| &workspace.members)
+        .any(|member| {
+            member
+                .dependencies
+                .len()
+                .max(member.internal_dependencies.len())
+                > dependency_limit
+        });
     let runners_total = model.runners.len();
     let mut remaining = max_members;
     let rendered = model
@@ -54,13 +65,14 @@ pub(super) fn report(args: &Value, model: &BuildModel) -> Result<Value, String> 
         .collect::<Vec<_>>();
     Ok(json!({
         "schema_version": model.schema_version,
-        "status": if !model.diagnostics.is_empty() || !model.input_capture.complete || members_total > max_members || targets_truncated || tasks_truncated || runners_total > 200 {"INCOMPLETE"} else {"COMPLETE"},
+        "status": if !model.diagnostics.is_empty() || !model.input_capture.complete || members_total > max_members || targets_truncated || tasks_truncated || dependencies_truncated || runners_total > 200 {"INCOMPLETE"} else {"COMPLETE"},
         "workspaces": rendered,
         "workspaces_total": workspaces_total,
         "members_total": members_total,
         "members_truncated": members_total > max_members,
         "targets_truncated": targets_truncated,
         "tasks_truncated": tasks_truncated,
+        "dependencies_truncated": dependencies_truncated,
         "runners": model.runners.iter().take(200).collect::<Vec<_>>(),
         "runners_total": runners_total,
         "runners_truncated": runners_total > 200,

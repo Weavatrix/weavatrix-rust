@@ -105,20 +105,23 @@ impl ParallelEngine {
         reused: &mut bool,
     ) -> Result<Value, String> {
         if name == "list_known_repos" {
-            *repo = self.pin_root().display().to_string();
-            return self.known_report(reused);
+            *repo = self.log_label(&self.pin_root());
+            return self.known_report(args, reused);
         }
         if name == "open_repo" {
             return self.open_repo(args, repo, reused);
         }
         let target = self.resolve(args)?;
-        *repo = target.display().to_string();
+        *repo = self.log_label(&target);
         accept_expected(self, args, &target)?;
         let state = self.lane_state(&target, reused)?;
         self.finish(name, args, &target, state, reused)
     }
 
-    fn known_report(&self, reused: &mut bool) -> Result<Value, String> {
+    fn known_report(&self, args: &Value, reused: &mut bool) -> Result<Value, String> {
+        let view = operations::optional_u64(args, "max_results")?
+            .map_or(LOG_VIEW, |max| usize::try_from(max).unwrap_or(LOG_VIEW))
+            .min(LOG_VIEW);
         let mut report = if self.pin_ready() {
             let state = self.lane_state(&self.pin_root(), reused)?;
             let mut local = Weavatrix::from_state(state);
@@ -131,7 +134,14 @@ impl ParallelEngine {
             return Ok(report);
         };
         object.insert("repositories".to_owned(), json!(self.loaded_roots()));
-        object.insert("recent_requests".to_owned(), self.recent_json());
+        let (recent, logged) = self.recent_json(view);
+        let listed = recent.as_array().map_or(0, Vec::len);
+        object.insert("recent_requests".to_owned(), recent);
+        object.insert("recent_requests_total".to_owned(), json!(logged));
+        object.insert(
+            "recent_requests_truncated".to_owned(),
+            json!(listed < logged),
+        );
         object.insert(
             "requests_total".to_owned(),
             json!(self.requests.load(Ordering::Relaxed)),
@@ -226,18 +236,31 @@ impl ParallelEngine {
         lock(&self.lanes)
             .iter()
             .filter(|(_, lane)| lane_loaded(lane))
-            .map(|(path, _)| path.display().to_string())
+            .map(|(path, _)| super::display_root(path))
             .collect()
     }
 
-    fn recent_json(&self) -> Value {
-        let rows = lock(&self.log)
+    /// A request-log row names a lane inside the launch root by its relative
+    /// path (`.` is the launch root itself), so the absolute root is not
+    /// repeated on every row; any other root keeps its printed form.
+    fn log_label(&self, target: &Path) -> String {
+        match target.strip_prefix(&self.launch) {
+            Ok(relative) if relative.as_os_str().is_empty() => ".".to_owned(),
+            Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+            Err(_) => super::display_root(target),
+        }
+    }
+
+    /// Newest rows first, at most `view` of them, and how many are retained.
+    fn recent_json(&self, view: usize) -> (Value, usize) {
+        let log = lock(&self.log);
+        let rows = log
             .iter()
             .rev()
-            .take(LOG_VIEW)
+            .take(view)
             .map(record_json)
             .collect::<Vec<_>>();
-        json!(rows)
+        (json!(rows), log.len())
     }
 
     fn remember(

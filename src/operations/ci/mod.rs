@@ -40,8 +40,9 @@ fn attach_inventory(state: &RepositoryState, inventory: &inventory::Inventory, r
         .iter()
         .map(|item| (item.path.clone(), item.digest.clone()))
         .collect::<Vec<_>>();
+    // The root is printed as repository_context prints it; it is not hashed.
     let identity = AnalysisIdentity::local(
-        state.snapshot().repository.clone(),
+        crate::engine::display_root(std::path::Path::new(&state.snapshot().repository)),
         state.snapshot().revision.clone(),
         &inputs,
     );

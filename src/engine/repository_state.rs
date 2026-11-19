@@ -209,6 +209,22 @@ pub fn git_head(root: &Path) -> Option<String> {
         .map(|(hash, _)| hash.trim().to_owned())
 }
 
+/// The one printed form of a repository root: no `\\?\` verbatim prefix and
+/// `/` separators, so every answer names a root the same way and it can be
+/// pasted back as `expected_repository`.
+#[must_use]
+pub fn display_root(root: &Path) -> String {
+    let raw = root.to_string_lossy();
+    if !cfg!(windows) {
+        return raw.into_owned();
+    }
+    let raw = raw.replace('\\', "/");
+    if let Some(share) = raw.strip_prefix("//?/UNC/") {
+        return format!("//{share}");
+    }
+    raw.strip_prefix("//?/").unwrap_or(&raw).to_owned()
+}
+
 /// Connected components over coupling evidence only, largest first.
 /// Containment, method membership and shared external packages connect
 /// everything to everything, so they cannot define a community; singleton

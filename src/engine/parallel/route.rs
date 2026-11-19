@@ -2,7 +2,7 @@
 
 use super::ParallelEngine;
 use super::support::{lock, text};
-use crate::engine::Weavatrix;
+use crate::engine::{Weavatrix, display_root};
 use crate::operations;
 use blazingly_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ impl ParallelEngine {
             return Err(format!(
                 "active repository is pinned to {}; refusing open_repo to {path}; \
                  relaunch with --allow-retarget only for intentional multi-root sessions",
-                pin.display()
+                display_root(&pin)
             ));
         }
         let state = self.lane_state(&pin, reused)?;
@@ -62,7 +62,7 @@ impl ParallelEngine {
         let canonical = joined.canonicalize().map_err(|_| {
             format!(
                 "repository {requested} is not a directory inside {}",
-                self.launch.display()
+                display_root(&self.launch)
             )
         })?;
         if !canonical.is_dir() {
@@ -71,7 +71,7 @@ impl ParallelEngine {
         if canonical != self.launch && !canonical.starts_with(&self.launch) {
             return Err(format!(
                 "repository {requested} is outside the launch root {}",
-                self.launch.display()
+                display_root(&self.launch)
             ));
         }
         Ok(canonical)
@@ -96,21 +96,28 @@ pub(super) fn accept_expected(
         "active repository is {}, not the expected {expected}. This process answers about its \
          launch root. Relaunch it on the expected repository. open_repo changes that root only \
          when the process was started with --allow-retarget",
-        engine.launch.display()
+        display_root(&engine.launch)
     ))
 }
 
+/// A bare folder name on either side names the other side's last folder.
+/// It is compared first: canonicalizing a bare name resolves it against the
+/// process directory, which is not the repository it names.
 fn same_place(left: &Path, right: &Path) -> bool {
-    if let (Ok(left), Ok(right)) = (left.canonicalize(), right.canonicalize()) {
-        return left == right;
-    }
     let label = |path: &Path| {
         path.file_name()
             .and_then(|name| name.to_str())
             .map(str::to_ascii_lowercase)
     };
-    if right.components().count() == 1 && label(left).is_some() && label(left) == label(right) {
+    let bare = |path: &Path| {
+        let mut parts = path.components();
+        matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none()
+    };
+    if (bare(left) || bare(right)) && label(left).is_some() && label(left) == label(right) {
         return true;
+    }
+    if let (Ok(left), Ok(right)) = (left.canonicalize(), right.canonicalize()) {
+        return left == right;
     }
     norm(left) == norm(right)
 }
@@ -126,5 +133,22 @@ fn norm(path: &Path) -> String {
     #[cfg(not(windows))]
     {
         raw.trim_end_matches('/').to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_place;
+    use std::path::Path;
+
+    #[test]
+    fn a_bare_folder_name_names_the_root_on_either_side() {
+        let root = std::env::temp_dir()
+            .join("wvx-missing-parent")
+            .join("weavatrix-rust");
+        assert!(same_place(Path::new("weavatrix-rust"), &root));
+        assert!(same_place(&root, Path::new("Weavatrix-Rust")));
+        assert!(!same_place(Path::new("weavatrix"), &root));
+        assert!(!same_place(Path::new("other/weavatrix-rust"), &root));
     }
 }

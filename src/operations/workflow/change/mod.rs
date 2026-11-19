@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use weavatrix_graph::Graph;
 
 mod files;
+mod present;
 mod radius;
 mod revisions;
 mod symbols;
@@ -22,16 +23,22 @@ pub(super) const CHANGE_IMPACT_KEYS: &[&str] = &[
     "precision",
     "max_references",
     "timeout_ms",
+    "max_changed_symbols",
+    "include_line_shifts",
+    "response_detail",
 ];
 
 pub(super) use files::{explicit_changed_files, worktree_changes};
+pub(super) use present::bound as bound_impact;
 
 pub(in crate::operations) fn change_impact(
     state: &RepositoryState,
     args: &Value,
 ) -> Result<Value, String> {
     crate::operations::reject_unknown_arguments("change_impact", args, CHANGE_IMPACT_KEYS)?;
-    change_impact_unchecked(state, args)
+    let mut report = change_impact_unchecked(state, args)?;
+    present::bound(&mut report, args)?;
+    Ok(report)
 }
 
 pub(super) fn change_impact_unchecked(
