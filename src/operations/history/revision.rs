@@ -1,8 +1,14 @@
 use crate::analyzer::{Analyzer, SourceInput};
 use crate::engine::RepositoryState;
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use weavatrix_git::{EntryKind, ObjectId, ObjectKind, Repository};
+
+// Siblings in `history/`, declared here so they share this file's `git` gate.
+#[path = "attributes.rs"]
+mod attributes;
+#[path = "eol/mod.rs"]
+mod eol;
+#[path = "worktree.rs"]
+pub(super) mod worktree;
 use weavatrix_graph::Graph;
 
 pub(in crate::operations) fn resolve_revision(
@@ -72,76 +78,16 @@ pub(in crate::operations) fn revision_evidence(
 }
 
 /// Exact supported-source changes between a revision and the worktree.
+///
+/// Line endings Git's clean filter would convert are not a change, and both
+/// sides follow the scanner's selection; see `worktree`.
 pub(super) fn worktree_changed_files(
     state: &RepositoryState,
     base_ref: &str,
 ) -> Result<Vec<String>, String> {
     let repository = Repository::open(state.root()).map_err(|error| error.to_string())?;
     let base = super::resolve_revision(&repository, base_ref)?;
-    let analyzer = Analyzer::default();
-    let snapshot = repository
-        .snapshot(&base.to_string())
-        .map_err(|error| error.to_string())?;
-    let mut baseline = BTreeMap::new();
-    for entry in snapshot.entries {
-        if entry.kind != EntryKind::Blob {
-            continue;
-        }
-        let path = std::str::from_utf8(&entry.path)
-            .map_err(|_| "Git revision contains a non-UTF-8 source path")?
-            .replace('\\', "/");
-        if analyzer.supports_path(&path) {
-            baseline.insert(path, entry.id);
-        }
-    }
-    let current = state
-        .scan_report()
-        .files
-        .iter()
-        .map(|file| (file.relative.replace('\\', "/"), file.absolute.as_path()))
-        .collect::<BTreeMap<_, _>>();
-    let mut changed = BTreeSet::new();
-
-    if repository.head().map_err(|error| error.to_string())?.target == Some(base) {
-        for entry in repository.status().map_err(|error| error.to_string())? {
-            let path = std::str::from_utf8(&entry.path)
-                .map_err(|_| "Git status contains a non-UTF-8 source path")?
-                .replace('\\', "/");
-            if analyzer.supports_path(&path) {
-                changed.insert(path);
-            }
-        }
-        changed.extend(
-            baseline
-                .keys()
-                .filter(|path| !current.contains_key(*path))
-                .cloned(),
-        );
-        changed.extend(
-            current
-                .keys()
-                .filter(|path| !baseline.contains_key(*path))
-                .cloned(),
-        );
-        return Ok(changed.into_iter().collect());
-    }
-
-    for (path, absolute) in &current {
-        let Some(id) = baseline.remove(path) else {
-            changed.insert(path.clone());
-            continue;
-        };
-        let object = repository.object(id).map_err(|error| error.to_string())?;
-        if object.kind != ObjectKind::Blob {
-            return Err(format!("snapshot entry {path} is not a blob"));
-        }
-        let actual = fs::read(absolute).map_err(|error| format!("cannot read {path}: {error}"))?;
-        if actual != object.data {
-            changed.insert(path.clone());
-        }
-    }
-    changed.extend(baseline.into_keys());
-    Ok(changed.into_iter().collect())
+    worktree::changed_files(state, &repository, base)
 }
 
 fn revision_sources(
@@ -160,7 +106,9 @@ fn revision_sources(
         let path = std::str::from_utf8(&entry.path)
             .map_err(|_| "Git revision contains a non-UTF-8 source path")?
             .to_owned();
-        if !analyzer.supports_path(&path) {
+        // The worktree scan's selection, so a revision graph and the live
+        // graph agree on which files exist.
+        if !analyzer.selects_path(&path) {
             continue;
         }
         let object = repository

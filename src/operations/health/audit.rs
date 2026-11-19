@@ -71,7 +71,8 @@ pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Res
         "runtime_report": runtime_report,
         "coverage_report": coverage_report,
         "test_report": test_report,
-        "debt": debt
+        "debt": debt,
+        "scope": scope(state)
     });
     // The matrix is a static property of the build. Callers that need it opt in.
     if optional_bool(args, "include_capabilities")?.unwrap_or(false)
@@ -121,6 +122,56 @@ fn validate_options(args: &Value) -> Result<(Option<&str>, u8), String> {
         }
     }
     Ok((category, min_severity))
+}
+
+/// Which analyzed files the dependency and runtime rules did not read.
+///
+/// Those rules evaluate production files only. Besides tests, CI, docs,
+/// scripts, generated, vendored and build-output paths are classified out by
+/// name; the directories holding the most of those are listed so the
+/// exclusion is never silent.
+fn scope(state: &RepositoryState) -> Value {
+    const LISTED: usize = 10;
+    let (mut product, mut tests, mut classified) = (0_u64, 0_u64, 0_u64);
+    let mut directories = BTreeMap::<String, u64>::new();
+    for node in state.graph().nodes() {
+        if node.kind != weavatrix_graph::NodeKind::File {
+            continue;
+        }
+        match super::paths::path_class(&node.label) {
+            super::paths::PathClass::Product => product += 1,
+            super::paths::PathClass::Test => tests += 1,
+            super::paths::PathClass::Classified => {
+                classified += 1;
+                let directory = node
+                    .label
+                    .rsplit_once('/')
+                    .map_or("(root)", |(directory, _)| directory);
+                *directories.entry(directory.to_owned()).or_default() += 1;
+            }
+        }
+    }
+    let mut ranked = directories.into_iter().collect::<Vec<_>>();
+    ranked.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    let listed = ranked
+        .iter()
+        .take(LISTED)
+        .map(|(path, files)| json!({"path": path, "files": files}))
+        .collect::<Vec<_>>();
+    let mut scope = json!({
+        "basis": "dependency and runtime rules read production files only",
+        "production_files": product,
+        "test_files": tests,
+        "classified_files": classified,
+        "classified_directories": listed,
+        "classified_directories_truncated": ranked.len() > LISTED
+    });
+    if let Some(exclusions) = crate::operations::graph::views::listed_scan_exclusions(state)
+        && let Some(object) = scope.as_object_mut()
+    {
+        object.insert("scan_exclusions".to_owned(), exclusions);
+    }
+    scope
 }
 
 fn category_matches(selected: Option<&str>, candidate: &str) -> bool {

@@ -47,6 +47,29 @@ pub(super) fn report(
     })
 }
 
+/// States where the clone scanner's file set and the graph's differ, only
+/// when they did on this run.
+pub(super) fn policy_scope(report: &mut Value, policy_pairs: usize, nested_files: usize) {
+    if policy_pairs > 0
+        && let Some(suppressed) = report.get_mut("suppressed").and_then(Value::as_object_mut)
+    {
+        suppressed.insert("policy_excluded_pairs".to_owned(), json!(policy_pairs));
+        suppressed.insert(
+            "policy_detail".to_owned(),
+            json!("pairs with a side under an agent worktree or another directory the scan policy prunes are dropped, not counted in pairs; the clone scanner still reads those files, so statistics.source_files includes them"),
+        );
+    }
+    if nested_files > 0
+        && let Some(statistics) = report.get_mut("statistics").and_then(Value::as_object_mut)
+    {
+        statistics.insert("nested_output_files".to_owned(), json!(nested_files));
+        statistics.insert(
+            "nested_output_detail".to_owned(),
+            json!("files under nested build/dist/coverage directories, which the clone scanner skips by name, compared by function fragment only, without exact token-window blocks"),
+        );
+    }
+}
+
 pub(super) fn annotate(
     report: &mut Value,
     repos: &[super::depends::Repo],

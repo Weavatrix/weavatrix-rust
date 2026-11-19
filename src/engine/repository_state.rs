@@ -29,6 +29,7 @@ impl RepositoryState {
             built_at: Instant::now(),
             weak_components: Arc::new(OnceLock::new()),
             census: Arc::new(OnceLock::new()),
+            exclusions: Arc::new(OnceLock::new()),
         })
     }
 
@@ -51,7 +52,15 @@ impl RepositoryState {
             built_at: Instant::now(),
             weak_components: Arc::new(OnceLock::new()),
             census: Arc::new(OnceLock::new()),
+            exclusions: Arc::new(OnceLock::new()),
         })
+    }
+
+    /// Policy directories this scan pruned although they hold readable files,
+    /// probed once per build and only when a tool asks.
+    pub(crate) fn scan_exclusions(&self) -> &crate::analyzer::scan_exclusions::ScanExclusions {
+        self.exclusions
+            .get_or_init(|| Analyzer::default().scan_exclusions(&self.root, &self.scan))
     }
 
     /// Age of this in-memory graph: seconds since it was built from disk.

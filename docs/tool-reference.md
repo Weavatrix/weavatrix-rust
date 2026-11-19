@@ -12,7 +12,17 @@ schemas are authoritative.
 
 - `graph_stats`: root, revision, freshness, and graph counts. The build's
   capability matrix is static, so it is returned only with
-  `include_capabilities`; `run_audit` takes the same argument.
+  `include_capabilities`; `run_audit` takes the same argument. Every walk
+  (graph, refresh, `search_code`, clones, revision blobs) shares one
+  directory policy: `.git`, `.hg`, `.svn`, `.venv`, `__pycache__`,
+  `node_modules`, `target`, `vendor`, `.worktrees` and `.claude/worktrees`
+  are skipped at any depth, `build`, `dist` and `coverage` only directly
+  under the repository root. A nested `build/` is source; one the repository
+  ignores stays out through its own ignore files. `scan_exclusions.directories`
+  names, at most 20, skipped directories that hold files the graph would read
+  and that Git does not ignore itself (`path`, `reason`, `candidate_files`).
+  `module_map` and `run_audit.scope` carry the same object only when it is
+  not empty.
 - `get_node`, `get_neighbors`: exact nodes and typed direct relationships. The neighbor seed and each neighbor node are id, label, kind, language, and span unless `response_detail` is `full`. A compact row also carries direction, relation, and, when present, coupling and the call line. Test and classified neighbors stay out unless opted in.
 - `query_graph`: exact seeds stay exact; a `question` is ranked against
   names, paths, and kinds. The walk is a witness subgraph: every returned
@@ -37,7 +47,13 @@ schemas are authoritative.
   finished; `evidence_completeness` is `INCOMPLETE` when a seed is missing,
   the walk was capped, or the requested baseline is unavailable. A missing
   file node is not proof of no dependents. File-level fallback is `coarse`.
-  Impacted nodes are id, label, kind, language, and span.
+  Impacted nodes are id, label, kind, language, and span. The worktree is
+  compared with the baseline the way `git diff <base>` compares it: after
+  Git's clean conversion (`text`, `text=auto`, `eol`, `binary` attributes and
+  `core.autocrlf` from the system, global, repository and worktree config of
+  the `git` on `PATH`), with the index stat cache as the fast path, so a CRLF
+  checkout of an LF blob is no change. `select_tests`, `verified_change` and
+  `graph_diff` without `head_ref` use the same comparison.
 - `verified_change`: impact, architecture, duplicate, API, and optional test
   evidence for plan/verify phases. `impact_depth` and `max_impact_nodes` bound
   the embedded blast radius. Selected symbols are compact nodes. Data-flow

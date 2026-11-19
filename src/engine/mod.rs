@@ -54,6 +54,7 @@ pub struct RepositoryState {
     built_at: Instant,
     weak_components: Arc<OnceLock<Vec<Vec<NodeIndex>>>>,
     census: Arc<OnceLock<GraphCensus>>,
+    exclusions: Arc<OnceLock<crate::analyzer::scan_exclusions::ScanExclusions>>,
 }
 
 pub struct Weavatrix {

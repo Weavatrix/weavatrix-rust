@@ -46,9 +46,14 @@ pub fn module_map(state: &RepositoryState, args: &Value) -> Result<Value, String
             .cmp(&(left.1.0 + left.1.1))
             .then_with(|| left.0.cmp(&right.0))
     });
-    Ok(
-        json!({"modules": modules.into_iter().take(top).map(|(path, (files, symbols))| {
+    let mut report = json!({"modules": modules.into_iter().take(top).map(|(path, (files, symbols))| {
         json!({"path": path, "files": files, "symbols": symbols})
-    }).collect::<Vec<_>>() }),
-    )
+    }).collect::<Vec<_>>() });
+    // A pruned directory with readable files would otherwise just be missing here.
+    if let Some(exclusions) = super::listed_scan_exclusions(state)
+        && let Some(object) = report.as_object_mut()
+    {
+        object.insert("scan_exclusions".to_owned(), exclusions);
+    }
+    Ok(report)
 }

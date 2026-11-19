@@ -9,15 +9,6 @@ use std::path::{Path, PathBuf};
 
 const MAX_LINKS: usize = 100;
 const MAX_MANIFESTS: usize = 40;
-const SKIP: &[&str] = &[
-    ".git",
-    ".weavatrix",
-    ".worktrees",
-    "build",
-    "dist",
-    "node_modules",
-    "target",
-];
 
 pub(super) struct Repo {
     pub(super) name: String,
@@ -147,11 +138,11 @@ fn scan(repo: &Repo, repos: &[Repo]) -> Scan {
 
 fn manifests(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    collect_manifests(root, 0, &mut found);
+    collect_manifests(root, "", 0, &mut found);
     found
 }
 
-fn collect_manifests(directory: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+fn collect_manifests(directory: &Path, relative: &str, depth: usize, found: &mut Vec<PathBuf>) {
     if found.len() >= MAX_MANIFESTS {
         return;
     }
@@ -163,9 +154,6 @@ fn collect_manifests(directory: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             return;
         }
         let name = entry.file_name();
-        if SKIP.iter().any(|skip| name.eq_ignore_ascii_case(skip)) {
-            continue;
-        }
         let Ok(kind) = entry.file_type() else {
             continue;
         };
@@ -174,8 +162,13 @@ fn collect_manifests(directory: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         }
         let path = entry.path();
         if kind.is_dir() {
-            if depth < 2 {
-                collect_manifests(&path, depth + 1, found);
+            let child = format!("{relative}/{}", name.to_string_lossy());
+            let child = child.trim_start_matches('/');
+            // The graph scanner's directory policy, plus the engine's own output.
+            let skipped = child == ".weavatrix"
+                || crate::analyzer::scan_policy::excluded_directory(child).is_some();
+            if !skipped && depth < 2 {
+                collect_manifests(&path, child, depth + 1, found);
             }
             continue;
         }

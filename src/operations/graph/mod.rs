@@ -12,7 +12,7 @@ mod query;
 mod related;
 mod seeds;
 mod trace;
-mod views;
+pub(super) mod views;
 mod walk;
 
 pub(crate) use coupling::coupling_relations;
@@ -99,7 +99,6 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     } else {
         "INCOMPLETE"
     };
-    let share = evidence_share(&census.evidence);
     // Static per build, not per repository or per call: opt in rather than pay for it every time.
     // evidence counts edges. CURRENT means this loaded snapshot, not a new walk of the disk.
     let mut report = json!({
@@ -112,14 +111,15 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "relations": census.relations,
         "evidence": census.evidence,
         "evidence_unit": "edges",
-        "evidence_share": share,
+        "evidence_share": evidence_share(&census.evidence),
         "freshness": {
             "state": fresh,
             "basis": "loaded_snapshot",
             "source_revision": state.snapshot().revision,
             "incremental_hashes_reused": state.scan_report().cache.reused_hashes,
             "content_reads": state.scan_report().cache.content_reads
-        }
+        },
+        "scan_exclusions": views::scan_exclusions(state)
     });
     if optional_bool(args, "include_capabilities")?.unwrap_or(false)
         && let Some(object) = report.as_object_mut()

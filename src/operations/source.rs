@@ -94,7 +94,7 @@ pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         .with_max_results(max);
     let glob = arg_str(args, "glob").ok();
     let budget = super::token_budget::requested(args)?;
-    let report = source_index::execute(state.root(), query, &options, glob)?;
+    let report = source_index::execute(state, query, &options, glob)?;
     let total_matching_lines = report.matching_lines;
     let total_occurrences = report.occurrences;
     let total_files_with_matches = report.files_with_matches;

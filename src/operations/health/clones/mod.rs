@@ -79,12 +79,43 @@ pub(in crate::operations) fn duplicates(
     if optional_bool(args, "include_strings")?.unwrap_or(false) {
         merge(&mut report, string_payloads(state, detector)?);
     }
+    // weavatrix-clone's own scan prunes nested build/dist/coverage by name;
+    // the graph reads them, so they get a fragment pass of their own.
+    let nested_files = match sources::nested_output_pass(state, detector)? {
+        Some((nested, files)) => {
+            report.statistics.source_files = report.statistics.source_files.saturating_add(files);
+            report.statistics.verified_pairs = report
+                .statistics
+                .verified_pairs
+                .saturating_add(nested.pairs.len());
+            report.pairs.extend(nested.pairs);
+            files
+        }
+        None => 0,
+    };
     let CloneReport {
         families: raw_families,
         pairs: mut raw_pairs,
         statistics,
     } = report;
-    let raw_family_count = raw_families.len();
+    // It also reads agent worktree copies, which the graph's policy prunes:
+    // their pairs are dropped and counted, and a family is only comparable
+    // when two of its members are outside them.
+    let outside = |path: &str| crate::analyzer::scan_policy::excluded(path).is_none();
+    let raw_family_count = raw_families
+        .iter()
+        .filter(|family| {
+            family
+                .members
+                .iter()
+                .filter(|site| outside(&site.path))
+                .count()
+                >= 2
+        })
+        .count();
+    let before = raw_pairs.len();
+    raw_pairs.retain(|pair| outside(&pair.left.path) && outside(&pair.right.path));
+    let policy_pairs = before - raw_pairs.len();
     // Token windows start and end mid-line; report only the lines the match
     // covers completely so the evidence below survives a byte comparison.
     spans::trim_pairs(
@@ -112,7 +143,7 @@ pub(in crate::operations) fn duplicates(
         .collect::<BTreeSet<_>>();
     pairs.retain(|pair| visible_pair_ids.contains(&pair.id));
     let (families, pairs) = families::limit(families, pairs, top);
-    Ok(render::report(
+    let mut rendered = render::report(
         &statistics,
         &families,
         &pairs,
@@ -120,7 +151,9 @@ pub(in crate::operations) fn duplicates(
         suppressed_families,
         suppressed_pairs,
         low_signal,
-    ))
+    );
+    render::policy_scope(&mut rendered, policy_pairs, nested_files);
+    Ok(rendered)
 }
 
 /// Clone evidence over embedded string payloads, on the same thresholds.

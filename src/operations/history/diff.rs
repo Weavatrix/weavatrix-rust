@@ -35,24 +35,23 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         let base_text = base.to_string();
         let head_text = head.to_string();
         compare(
-            &baseline,
-            &target,
+            (&baseline, &target),
             &base_text,
             &head_text,
             "immutable_git_revision",
-            max,
-            detailed,
+            &BTreeSet::new(),
+            (max, detailed),
         )
     } else {
         let base_text = base.to_string();
+        let unchanged = line_ending_only(state, &repository, &analyzer, base, &baseline)?;
         compare(
-            &baseline,
-            state.graph(),
+            (&baseline, state.graph()),
             &base_text,
             "WORKTREE",
             "analyzed_worktree",
-            max,
-            detailed,
+            &unchanged,
+            (max, detailed),
         )
     };
     crate::operations::token_budget::fit(
@@ -70,14 +69,48 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
     Ok(report)
 }
 
-fn compare(
+/// Worktree files Git holds unchanged although their graph nodes differ.
+///
+/// A CRLF checkout of an LF blob is unchanged for Git, but its file node
+/// carries the CRLF size and its declarations CRLF source fingerprints. Only
+/// files whose size moved are checked, and only those that `git diff` would
+/// not report are returned.
+fn line_ending_only(
+    state: &RepositoryState,
+    repository: &Repository,
+    analyzer: &Analyzer,
+    base: weavatrix_git::ObjectId,
     baseline: &Graph,
-    target: &Graph,
+) -> Result<BTreeSet<String>, String> {
+    let resized = state
+        .graph()
+        .nodes()
+        .iter()
+        .filter(|node| node.kind == weavatrix_graph::NodeKind::File)
+        .filter(|node| {
+            baseline.node(node.id.as_str()).is_some_and(|before| {
+                before.attributes.get("bytes") != node.attributes.get("bytes")
+            })
+        })
+        .map(|node| node.label.clone())
+        .collect::<BTreeSet<_>>();
+    if resized.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let blobs = super::revision::worktree::baseline_blobs(analyzer, repository, base)?;
+    super::revision::worktree::line_ending_only(state, repository, &blobs, &resized)
+}
+
+/// The structural diff of two graphs. Nodes owned by a file in `unchanged`
+/// are compared without the attributes that carry its byte length or
+/// line-ending-sensitive fingerprints: Git holds that file unchanged.
+fn compare(
+    (baseline, target): (&Graph, &Graph),
     base: &str,
     head: &str,
     target_kind: &str,
-    max: usize,
-    detailed: bool,
+    unchanged: &BTreeSet<String>,
+    (max, detailed): (usize, bool),
 ) -> Value {
     let base_nodes = node_map(baseline);
     let target_nodes = node_map(target);
@@ -96,7 +129,15 @@ fn compare(
         .filter_map(|(id, node)| {
             base_nodes
                 .get(id)
-                .filter(|baseline| nodes_differ(baseline, node))
+                .filter(|baseline| {
+                    let same_bytes = crate::operations::node_path(node)
+                        .is_some_and(|path| unchanged.contains(path));
+                    if same_bytes {
+                        nodes_differ_ignoring(baseline, node, BYTE_SENSITIVE)
+                    } else {
+                        nodes_differ(baseline, node)
+                    }
+                })
                 .map(|baseline| json!({"before": baseline, "after": node}))
         })
         .collect::<Vec<_>>();
@@ -227,6 +268,15 @@ fn node_map(graph: &Graph) -> BTreeMap<&str, &Node> {
 /// content fingerprints. Both are valid evidence, but comparing their raw
 /// strings would mark every unchanged file node as structurally changed.
 pub(in crate::operations) fn nodes_differ(baseline: &Node, target: &Node) -> bool {
+    nodes_differ_ignoring(baseline, target, &[])
+}
+
+/// Attributes derived from raw bytes: a file's length and a declaration's
+/// source fingerprint. Line numbers, names and edges are the same for an LF
+/// blob and its CRLF checkout.
+const BYTE_SENSITIVE: &[&str] = &["bytes", "source_fingerprint"];
+
+fn nodes_differ_ignoring(baseline: &Node, target: &Node, ignored: &[&str]) -> bool {
     if baseline.kind != target.kind
         || baseline.id != target.id
         || baseline.label != target.label
@@ -235,18 +285,20 @@ pub(in crate::operations) fn nodes_differ(baseline: &Node, target: &Node) -> boo
     {
         return true;
     }
+    let compared = |name: &str| name != "content_hash" && !ignored.contains(&name);
     let baseline_len = baseline
         .attributes
         .keys()
-        .filter(|name| name.as_str() != "content_hash")
+        .filter(|name| compared(name))
         .count();
     let target_len = target
         .attributes
         .keys()
-        .filter(|name| name.as_str() != "content_hash")
+        .filter(|name| compared(name))
         .count();
     baseline_len != target_len
-        || baseline.attributes.iter().any(|(name, value)| {
-            name.as_str() != "content_hash" && target.attributes.get(name) != Some(value)
-        })
+        || baseline
+            .attributes
+            .iter()
+            .any(|(name, value)| compared(name) && target.attributes.get(name) != Some(value))
 }

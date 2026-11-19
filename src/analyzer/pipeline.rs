@@ -1,6 +1,7 @@
+use super::scan_exclusions::{self, ScanExclusions};
 use super::state::{AnalysisState, ParsedSource, parse_source};
 use super::support::{canonical_repository, capabilities};
-use super::{Analyzer, mounts};
+use super::{Analyzer, mounts, scan_policy};
 use crate::model::{Error, Result, Snapshot};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -214,35 +215,40 @@ impl Analyzer {
             .max(crate::language::DIFY_DEFAULT_FILE_BYTES);
         options.content_discovery = ContentDiscoveryMode::BufferedParallel;
         options.evidence = EvidenceMode::SelectedFiles;
-        // Negations flip to Ignore in weavatrix-scan and do not set has_includes,
-        // so the rest of the tree stays. Copies under agent worktrees are not a second product.
-        options.override_rules.extend(
-            [
-                "!.worktrees",
-                "!.worktrees/**",
-                "!**/.worktrees/**",
-                "!.claude/worktrees",
-                "!.claude/worktrees/**",
-                "!**/.claude/worktrees/**",
-            ]
-            .into_iter()
-            .map(str::to_owned),
-        );
+        scan_policy::apply(&mut options);
         options.file_types = NamedFileTypes::new()
-            .with_globs(
-                "native-build",
-                [
-                    "CMakeLists.txt",
-                    "Makefile",
-                    "makefile",
-                    "meson.build",
-                    "conanfile.txt",
-                ],
-            )
+            .with_globs("native-build", NATIVE_BUILD_FILES.iter().copied())
             .select(["native-build"]);
         options
     }
+
+    /// Whether a scan of the worktree would read `path` if it were present:
+    /// a supported extension or a native build file, outside policy directories.
+    #[cfg_attr(not(feature = "git"), allow(dead_code))]
+    pub(crate) fn selects_path(&self, path: &str) -> bool {
+        self.reads_file_name(path) && scan_policy::excluded(path).is_none()
+    }
+
+    fn reads_file_name(&self, path: &str) -> bool {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        self.supports_path(name) || NATIVE_BUILD_FILES.contains(&name)
+    }
+
+    /// Policy directories next to the walked tree that hold readable files.
+    pub(crate) fn scan_exclusions(&self, root: &Path, scan: &ScanReport) -> ScanExclusions {
+        let files = scan.files.iter().map(|file| file.relative.clone());
+        let reads = |path: &str| self.reads_file_name(path);
+        scan_exclusions::probe(root, files, &reads, &self.scan_options())
+    }
 }
+
+const NATIVE_BUILD_FILES: &[&str] = &[
+    "CMakeLists.txt",
+    "Makefile",
+    "makefile",
+    "meson.build",
+    "conanfile.txt",
+];
 
 type ParseWorkerItem = (u64, Result<ParsedSource>);
 type ParseWorkerItems = Vec<ParseWorkerItem>;
