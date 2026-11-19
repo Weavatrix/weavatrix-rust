@@ -56,15 +56,15 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
     if tool == "architecture_inventory" && name == "edge_cursor" {
         return Some(json!({
             "type": "string",
-            "description": "Cursor from a detail=full page; bound to the captured graph. Do not use for summary"
+            "description": "next_edge_cursor from a detail=full page; bound to the captured graph. Every list pages in step, so the page at that offset carries the next rows of edges, internal connectivity, components, packages, cycles, workspaces, and runners. Hypotheses are on the first page only; a cursor page names them in repeated_sections_omitted. Do not use for summary"
         }));
     }
     if tool == "architecture_inventory" && name == "max_results" {
         return Some(json!({
             "type": "integer",
             "minimum": 1,
-            "maximum": 500,
-            "description": "Present key forces detail=full and also caps components, packages, cycles, workspaces, and runners. Full mode without the key pages 200 edges. Summary plus this key is an error"
+            "maximum": 500, "default": 50,
+            "description": "Rows per list on a detail=full page (default 50): edges, internal connectivity, components, packages, cycles, workspaces, and runners. Each list states its _total, page_truncated names the lists that continue past this page, and next_edge_cursor continues all of them. Present key forces detail=full. Summary plus this key is an error"
         }));
     }
     if name == "token_budget" && tool != "context_bundle" {

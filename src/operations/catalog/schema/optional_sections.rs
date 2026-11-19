@@ -116,6 +116,7 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
             "detail",
             "max_results",
             "edge_cursor",
+            "response_detail",
             "token_budget",
             "repositories",
         ]),
@@ -153,7 +154,7 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
             "task",
         ]),
         "agent_trace" => Some(&["max_related"]),
-        "agent_change_impact" => Some(&["max_results"]),
+        "agent_change_impact" | "list_known_repos" => Some(&["max_results"]),
         _ => None,
     }
 }

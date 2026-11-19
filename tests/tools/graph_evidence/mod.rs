@@ -1,5 +1,7 @@
 //! Graphify-facing regressions: ranked seeds, honest bounds, path witnesses.
 
+mod bounds;
+mod bounds_git;
 mod communities;
 mod paths;
 

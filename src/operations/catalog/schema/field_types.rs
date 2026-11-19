@@ -14,7 +14,9 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
             }
         });
     }
-    if let Some(documented) = documented(tool, name) {
+    if let Some(documented) =
+        super::bounds::documented(tool, name).or_else(|| documented(tool, name))
+    {
         return documented;
     }
     if matches!(

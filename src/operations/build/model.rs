@@ -337,12 +337,12 @@ impl BuildModel {
     }
 }
 
+/// The root is a 64-bit digest (after `sha3-256:`), not its absolute path in hex.
 pub(super) fn entity_id(repository: &str, kind: &str, parts: &[&str]) -> String {
-    let mut id = format!("{kind}:");
-    for (index, part) in std::iter::once(&repository).chain(parts.iter()).enumerate() {
-        if index > 0 {
-            id.push('.');
-        }
+    let digest = crate::model::digest::sha3_256(repository.as_bytes());
+    let mut id = format!("{kind}:{}", digest.get(9..25).unwrap_or(&digest));
+    for part in parts {
+        id.push('.');
         for byte in part.as_bytes() {
             use std::fmt::Write;
             write!(&mut id, "{byte:02x}").expect("writing into String");

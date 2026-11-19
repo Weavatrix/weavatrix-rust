@@ -22,6 +22,7 @@ pub(super) fn graph_fields(tool: &str) -> Option<&'static [&'static str]> {
             "include_low_signal",
             "token_budget",
             "intent",
+            "include_frontier",
         ]),
         "graph_stats" => Some(&["include_capabilities"]),
         "god_nodes" => Some(&["top_n", "include_classified"]),
@@ -66,6 +67,8 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "max_references",
             "timeout_ms",
             "include_container_importers",
+            "include_frontier",
+            "include_seeds",
         ]),
         "change_impact" => Some(&[
             "base",
@@ -79,6 +82,9 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "precision",
             "max_references",
             "timeout_ms",
+            "max_changed_symbols",
+            "include_line_shifts",
+            "response_detail",
         ]),
         "git_history" => Some(&[
             "revision",
@@ -121,6 +127,8 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "tests",
             "run_tests",
             "test_timeout_ms",
+            "detail",
+            "sections",
         ]),
         "select_tests" => Some(&[
             "base",
@@ -197,6 +205,7 @@ pub(super) fn source_and_api_fields(tool: &str) -> Option<&'static [&'static str
             "path",
             "repository",
             "max_results",
+            "cursor",
             "include_classified",
         ]),
         "trace_endpoint" => Some(&[
@@ -208,6 +217,7 @@ pub(super) fn source_and_api_fields(tool: &str) -> Option<&'static [&'static str
             "max_excerpts",
             "context_lines",
             "include_classified",
+            "response_detail",
         ]),
         _ => None,
     }

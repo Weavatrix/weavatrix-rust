@@ -47,7 +47,7 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
     }
 
     let depth = usize::try_from(arg_u64(args, "max_depth").unwrap_or(4)).unwrap_or(4);
-    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(80)).unwrap_or(80);
+    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(30)).unwrap_or(30);
     let (ordered, edge_set, truncated, omitted_count) =
         execution_path(state, endpoint_index, &handlers, depth, max_nodes.max(1));
 
@@ -64,12 +64,14 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
         .filter_map(|index| state.graph().edge_at(index))
         .collect::<Vec<_>>();
     let excerpts = source_excerpts(state, args, &nodes);
+    let full = optional_str(args, "response_detail")?.unwrap_or("compact") == "full";
+    let (shown_nodes, shown_edges) = rows(&nodes, &edges, full);
     Ok(json!({
-        "state": "COMPLETE",
+        "state": if truncated { "INCOMPLETE" } else { "COMPLETE" },
         "query": query,
-        "endpoint": endpoint,
-        "nodes": nodes,
-        "edges": edges,
+        "endpoint": if full { json!(endpoint) } else { super::compact_node(endpoint) },
+        "nodes": shown_nodes,
+        "edges": shown_edges,
         "source_excerpts": excerpts,
         "truncated": truncated,
         "omitted_count": omitted_count,
@@ -91,4 +93,34 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
             "static_evidence_preserved": true
         }
     }))
+}
+
+/// Compact rows match `get_neighbors`; attributes and provenance come with
+/// `response_detail: "full"`.
+fn rows(
+    nodes: &[&weavatrix_graph::Node],
+    edges: &[&weavatrix_graph::Edge],
+    full: bool,
+) -> (Vec<Value>, Vec<Value>) {
+    let nodes = nodes
+        .iter()
+        .map(|node| {
+            if full {
+                json!(node)
+            } else {
+                super::compact_node(node)
+            }
+        })
+        .collect();
+    let edges = edges
+        .iter()
+        .map(|edge| {
+            if full {
+                json!(edge)
+            } else {
+                super::compact_edge(edge)
+            }
+        })
+        .collect();
+    (nodes, edges)
 }

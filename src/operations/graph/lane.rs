@@ -42,7 +42,7 @@ pub(in crate::operations) fn open_repository(
     if let Some(object) = report.as_object_mut() {
         object.insert(
             "repository".to_owned(),
-            json!(weavatrix.state().root().display().to_string()),
+            json!(crate::engine::display_root(weavatrix.state().root())),
         );
         object.insert("built".to_owned(), json!(applied));
         object.insert("graph".to_owned(), super::stats(weavatrix.state(), args)?);

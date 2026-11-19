@@ -26,6 +26,9 @@ pub(super) fn attach(state: &RepositoryState, mut report: Value) -> Value {
     report
 }
 
+/// Rows per list on a `detail: "full"` page when `max_results` is omitted.
+const FULL_PAGE: u64 = 50;
+
 pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     reject_unknown_arguments(
         "architecture_inventory",
@@ -34,22 +37,20 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
             "detail",
             "max_results",
             "edge_cursor",
+            "response_detail",
             "token_budget",
             "repositories",
         ],
     )?;
-    let detail = optional_str(args, "detail")?.unwrap_or_else(|| {
-        if args.get("max_results").is_some() || args.get("edge_cursor").is_some() {
-            "full"
-        } else {
-            "summary"
-        }
-    });
+    let paging = ["max_results", "edge_cursor", "response_detail"]
+        .iter()
+        .any(|key| args.get(*key).is_some());
+    let detail = optional_str(args, "detail")?.unwrap_or(if paging { "full" } else { "summary" });
     if !matches!(detail, "summary" | "full") {
         return Err("detail must be summary or full".to_owned());
     }
     if detail == "summary" {
-        if args.get("max_results").is_some() || args.get("edge_cursor").is_some() {
+        if paging {
             return Err("summary does not page edges; use detail=full".to_owned());
         }
         let full = facts(state, Some((usize::MAX, None)))?;
@@ -75,16 +76,30 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         services::attach(&mut report, args)?;
         return Ok(report);
     }
-    let max = optional_u64(args, "max_results")?.unwrap_or(200).min(500) as usize;
+    full_page(state, args)
+}
+
+/// Every full answer is a page: each list is a window at the cursor offset and
+/// states its total; `edge_cursor` continues every list, not only the edges.
+fn full_page(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    let max = optional_u64(args, "max_results")?
+        .unwrap_or(FULL_PAGE)
+        .min(500) as usize;
     if max == 0 {
         return Err("max_results must be at least 1".to_owned());
     }
+    let rows = optional_str(args, "response_detail")?.unwrap_or("compact");
+    if !matches!(rows, "compact" | "full") {
+        return Err("response_detail must be compact or full".to_owned());
+    }
     let cursor = optional_str(args, "edge_cursor")?;
     let mut report = facts(state, Some((max, cursor)))?;
-    if args.get("max_results").is_some() {
-        page::apply(&mut report, max);
-    }
+    let offset = usize::try_from(report["edge_offset"].as_u64().unwrap_or(0)).unwrap_or(0);
+    let window = page::apply(&mut report, max, offset, rows == "full")?;
     report["detail"] = json!("full");
+    report["response_detail"] = json!(rows);
+    // Closed before the budget too, so the trim measures the page counters.
+    page::close(&mut report, &window);
     let budget = crate::operations::token_budget::requested(args)?;
     crate::operations::token_budget::fit(
         &mut report,
@@ -101,20 +116,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
             "/build_topology/workspaces",
         ],
     );
-    let offset = report["edge_offset"].as_u64().unwrap_or(0);
-    let returned = report["edges"].as_array().map_or(0, Vec::len) as u64;
-    let total = report["edges_total"].as_u64().unwrap_or(0);
-    let next = offset.saturating_add(returned);
-    report["edges_returned"] = json!(returned);
-    report["edges_truncated"] = json!(next < total);
-    report["next_edge_cursor"] = if next < total {
-        json!(format!(
-            "{}:{next}",
-            report["analysis_id"].as_str().unwrap_or_default()
-        ))
-    } else {
-        Value::Null
-    };
+    page::close(&mut report, &window);
     if report["token_budget"]["dropped_items"]
         .as_u64()
         .is_some_and(|dropped| dropped > 0)
@@ -166,11 +168,9 @@ fn facts(state: &RepositoryState, page: Option<(usize, Option<&str>)>) -> Result
             if hash != identity {
                 return Err("edge_cursor belongs to another analysis".to_owned());
             }
-            let offset = offset.parse::<usize>().map_err(|_| "invalid edge_cursor")?;
-            if offset > total {
-                return Err("edge_cursor is out of range".to_owned());
-            }
-            offset
+            // Every list pages in step, so the offset may pass the last edge;
+            // the page window refuses one past every list.
+            offset.parse::<usize>().map_err(|_| "invalid edge_cursor")?
         } else {
             0
         };

@@ -39,7 +39,7 @@ pub(crate) use args::{
 pub(crate) use occurrence::ambiguous_label;
 pub(crate) use visibility::{node_is_visible, node_path};
 
-use crate::engine::{RepositoryState, Weavatrix};
+use crate::engine::{RepositoryState, Weavatrix, display_root};
 use blazingly_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -55,18 +55,25 @@ pub fn call(weavatrix: &mut Weavatrix, name: &str, arguments: Value) -> Result<V
     require_valid_output_format(&arguments)?;
     expect_repository(weavatrix, &arguments)?;
     if let Some(root) = scoped_repository(weavatrix, name, &arguments)? {
+        let _envelope = token_budget::Envelope::hold(&arguments, || {
+            weavatrix.known_state(&root).map(repository_context)
+        });
         let mut report = dispatch_scoped(weavatrix, &root, name, &arguments)?;
         token_budget::annotate_unapplied(name, &arguments, &mut report)?;
         if let Some(state) = weavatrix.known_state(&root) {
             attach_state_context(state, &mut report);
         }
+        token_budget::finalize(&mut report);
         return Ok(report);
     }
+    let _envelope =
+        token_budget::Envelope::hold(&arguments, || Some(repository_context(weavatrix.state())));
     let mut report = dispatch(weavatrix, name, &arguments)?;
     // A budget an operation cannot apply is reported, not refused: the answer
     // itself is never withheld.
     token_budget::annotate_unapplied(name, &arguments, &mut report)?;
     attach_repository_context(weavatrix, &mut report);
+    token_budget::finalize(&mut report);
     Ok(report)
 }
 
@@ -98,7 +105,7 @@ fn scoped_repository(
     let canonical = joined.canonicalize().map_err(|_| {
         format!(
             "repository {requested} is not a directory inside {}",
-            active.display()
+            display_root(&active)
         )
     })?;
     if !canonical.is_dir() {
@@ -107,7 +114,7 @@ fn scoped_repository(
     if canonical != active && !canonical.starts_with(&active) {
         return Err(format!(
             "repository {requested} is outside the launch root {}",
-            active.display()
+            display_root(&active)
         ));
     }
     if canonical == active {
@@ -128,7 +135,7 @@ fn dispatch_scoped(
     let state = weavatrix
         .known_state(root)
         .cloned()
-        .ok_or_else(|| format!("child repository {} is not loaded", root.display()))?;
+        .ok_or_else(|| format!("child repository {} is not loaded", display_root(root)))?;
     let mut local = Weavatrix::from_state(state);
     let mut arguments = arguments.clone();
     if let Some(object) = arguments.as_object_mut() {
@@ -163,7 +170,7 @@ fn expect_repository(weavatrix: &Weavatrix, args: &Value) -> Result<(), String> 
     }
     Err(format!(
         "active repository is {}, not the expected {expected}. This process answers about its launch root. Relaunch it on the expected repository. open_repo changes that root only when the process was started with --allow-retarget",
-        active.display()
+        display_root(active)
     ))
 }
 
@@ -178,15 +185,16 @@ fn attach_state_context(state: &RepositoryState, report: &mut Value) {
     let Some(object) = report.as_object_mut() else {
         return;
     };
-    object.insert(
-        "repository_context".to_owned(),
-        json!({
-            "root": state.root(),
-            "scan_revision": state.snapshot().revision,
-            "git_head": crate::engine::git_head(state.root()),
-            "graph_age_seconds": state.graph_age_seconds()
-        }),
-    );
+    object.insert("repository_context".to_owned(), repository_context(state));
+}
+
+fn repository_context(state: &RepositoryState) -> Value {
+    json!({
+        "root": display_root(state.root()),
+        "scan_revision": state.snapshot().revision,
+        "git_head": crate::engine::git_head(state.root()),
+        "graph_age_seconds": state.graph_age_seconds()
+    })
 }
 
 fn closed_library_tool(name: &str) -> String {
@@ -281,7 +289,7 @@ fn dispatch(weavatrix: &mut Weavatrix, name: &str, arguments: &Value) -> Result<
         "web3_impact" => web3::impact(state, arguments),
         "web3_context" => web3::context(state, arguments),
         "list_known_repos" => Ok(json!({
-            "repositories": weavatrix.known_roots().collect::<Vec<_>>(),
+            "repositories": weavatrix.known_roots().map(display_root).collect::<Vec<_>>(),
         })),
         _ => Err(format!("unknown tool: {name}")),
     }

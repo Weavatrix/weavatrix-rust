@@ -2,15 +2,30 @@ use super::relation_filter;
 use super::seeds::resolve_seeds;
 use super::walk::traverse;
 use crate::engine::{LabelMatch, RepositoryState};
-use crate::operations::{arg_str, arg_u64, optional_str};
+use crate::operations::{arg_str, arg_u64, optional_bool, optional_str};
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
 use weavatrix_graph::{Direction, Node, NodeIndex, NodeKind};
 
+/// Default node cap beyond the seeds: an exact seed walk, and a ranked
+/// question, which already starts from up to twelve seeds.
+const SEEDED_NODES: u64 = 80;
+const QUESTION_NODES: u64 = 30;
+
 pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let resolved = resolve_seeds(state, args)?;
     let depth = usize::try_from(arg_u64(args, "depth").unwrap_or(3)).unwrap_or(3);
-    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(80)).unwrap_or(80);
+    let default_nodes = if resolved.tokens.is_empty() {
+        SEEDED_NODES
+    } else {
+        QUESTION_NODES
+    };
+    // Seeds are what the caller named or the question resolved; they never
+    // spend the cap on the nodes the walk reaches from them.
+    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(default_nodes))
+        .unwrap_or(usize::MAX)
+        .saturating_add(resolved.seeds.len());
+    let include_frontier = optional_bool(args, "include_frontier")?.unwrap_or(false);
     let direction = match arg_str(args, "flow_direction") {
         Ok("forward") => Direction::Outgoing,
         Ok("backward") => Direction::Incoming,
@@ -43,7 +58,7 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         .filter_map(|index| state.graph().edge_at(*index).map(super::compact_edge))
         .collect::<Vec<_>>();
     let budget = crate::operations::token_budget::requested(args)?;
-    let mut bounds = walk.report();
+    let mut bounds = walk.report(state.graph(), include_frontier);
     let mut report = json!({
         "nodes": nodes,
         "edges": edges,
@@ -56,7 +71,13 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
     }
-    crate::operations::token_budget::fit(&mut report, budget, &["/edges", "/nodes"]);
+    // Bookkeeping and echo go before evidence: the frontier, then the
+    // unchosen seed candidates, then edges, and nodes last.
+    crate::operations::token_budget::fit(
+        &mut report,
+        budget,
+        &["/frontier", "/alternatives", "/edges", "/nodes"],
+    );
     let dropped = report["token_budget"]["dropped_items"]
         .as_u64()
         .unwrap_or(0);
@@ -73,11 +94,14 @@ pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String
     let seeds = dependent_seeds(state, args)?;
     let depth = usize::try_from(arg_u64(args, "depth").unwrap_or(3)).unwrap_or(3);
     let max = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(40)).unwrap_or(40);
+    let include_frontier = optional_bool(args, "include_frontier")?.unwrap_or(false);
+    let include_seeds = optional_bool(args, "include_seeds")?.unwrap_or(false);
+    // Every declaration of a path seed is a seed; none of them spends max_nodes.
     let walk = traverse(
         state,
         seeds.clone(),
         depth,
-        max.saturating_add(1),
+        max.saturating_add(seeds.len()),
         Direction::Incoming,
         false,
         Some(&super::coupling::coupling_relations()),
@@ -103,9 +127,11 @@ pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String
         "relations": super::coupling::coupling_relations().iter().collect::<Vec<_>>(),
         "precision": "graph",
         "semantic_precision": "BOUNDED_STATIC",
-        "truncated": !walk.evidence_complete()
+        "truncated": !walk.evidence_complete(),
+        "seed_count": seeds.len()
     });
     if seeds.len() > 1
+        && include_seeds
         && let Some(object) = report.as_object_mut()
     {
         let listed = seeds
@@ -114,7 +140,8 @@ pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String
             .collect::<Vec<_>>();
         object.insert("seeds".to_owned(), json!(listed));
     }
-    if let (Some(object), Some(extra)) = (report.as_object_mut(), walk.report().as_object_mut()) {
+    let mut bounds = walk.report(state.graph(), include_frontier);
+    if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
     }
     Ok(report)
@@ -225,6 +252,7 @@ fn file_key(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
+/// Seed rows name the node; its span is on the node row of the walk.
 fn seed_summaries(state: &RepositoryState, seeds: &[NodeIndex]) -> Vec<Value> {
     seeds
         .iter()
@@ -233,8 +261,7 @@ fn seed_summaries(state: &RepositoryState, seeds: &[NodeIndex]) -> Vec<Value> {
             Some(json!({
                 "id": node.id,
                 "label": node.label,
-                "kind": node.kind,
-                "span": node.span
+                "kind": node.kind
             }))
         })
         .collect()
