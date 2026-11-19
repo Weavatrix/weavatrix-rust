@@ -1,17 +1,21 @@
 use super::AnalysisState;
-use crate::analyzer::imports::resolve as resolve_imports;
-use crate::analyzer::references::resolve as resolve_references;
+use crate::analyzer::imports::{ImportSources, resolve as resolve_imports};
+use crate::analyzer::references::{Scope, resolve as resolve_references};
 use crate::analyzer::support::parsed_provenance;
 use crate::model::Result;
 use weavatrix_graph::{Edge, EdgeKind};
 
 impl AnalysisState {
     pub(in crate::analyzer) fn resolve_references(&mut self) -> Result<()> {
+        let sources = ImportSources {
+            files: &self.file_index,
+            symbols: &self.scoped_symbols,
+            repository_label: &self.repository_label,
+            root: &self.root,
+        };
         let (scopes, unresolved) = resolve_imports(
             &mut self.graph,
-            &self.file_index,
-            &self.repository_label,
-            &self.root,
+            &sources,
             std::mem::take(&mut self.pending_imports),
             std::mem::take(&mut self.pending_reexports),
         )?;
@@ -38,11 +42,15 @@ impl AnalysisState {
                 ))?;
             }
         }
+        let scope = Scope {
+            symbols: &self.symbol_index,
+            per_file: &self.scoped_symbols,
+            owners: &self.symbol_owners,
+            imports: &scopes,
+        };
         resolve_references(
             &mut self.graph,
-            &self.symbol_index,
-            &self.scoped_symbols,
-            &scopes,
+            &scope,
             std::mem::take(&mut self.pending_references),
         )?;
         self.resolve_web3_bindings()

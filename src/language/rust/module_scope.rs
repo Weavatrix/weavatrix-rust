@@ -42,6 +42,13 @@ impl ModuleScope {
         self.path_modules.get(alias).cloned().unwrap_or(scoped)
     }
 
+    /// A path written inside inline modules, made relative to the file the
+    /// way `use` targets are. `#[path]` aliases are left as written: a call
+    /// through one is resolved by the module it declares.
+    pub(super) fn scoped(&self, path: &str) -> String {
+        scoped_use_target(path, &self.inline)
+    }
+
     pub(super) fn declared_target(&self, name: &str) -> String {
         self.path_modules
             .get(name)

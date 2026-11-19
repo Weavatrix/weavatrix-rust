@@ -32,6 +32,9 @@ pub(super) struct AnalysisState {
     symbol_index: HashMap<Language, HashMap<String, Vec<NodeId>>>,
     /// Per-file symbol tables preserve language scope during resolution.
     scoped_symbols: HashMap<String, HashMap<String, Vec<NodeId>>>,
+    /// The declaring type or function of every owned symbol: a Rust method's
+    /// impl type, a Go method's receiver type, a Go function's locals.
+    symbol_owners: HashMap<NodeId, String>,
     pending_imports: Vec<PendingImport>,
     pending_reexports: Vec<PendingImport>,
     pending_references: Vec<PendingReference>,
@@ -90,6 +93,7 @@ impl AnalysisState {
             domain_labels: HashMap::new(),
             symbol_index: HashMap::new(),
             scoped_symbols: HashMap::new(),
+            symbol_owners: HashMap::new(),
             pending_imports: Vec::new(),
             pending_reexports: Vec::new(),
             pending_references: Vec::new(),

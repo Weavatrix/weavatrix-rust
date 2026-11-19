@@ -1,6 +1,10 @@
 #![cfg(feature = "lang-rust")]
 
 mod language_fixture;
+#[path = "analyze_rust_path_modules/module_paths.rs"]
+mod module_paths;
+#[path = "analyze_rust_path_modules/target_roots.rs"]
+mod target_roots;
 
 use language_fixture::Fixture;
 use weavatrix_rust::{Analyzer, EdgeKind, NodeKind};

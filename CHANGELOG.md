@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- Rust calls resolve through the module tree the source declares.
+  `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
+  `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,
+  `#[path]` modules, `Type::assoc()` and `Self::assoc()` are calls edges. A
+  module reference that only restates such a call is no longer emitted.
+- `mod x;` in `tests/*.rs`, `benches/*.rs`, `examples/*.rs` and
+  `src/bin/*.rs` resolves next to that file, as Cargo builds it.
+- `Type::assoc()` binds only to a method of an impl whose self type is the
+  type the path names. A same-named type elsewhere, or a method that only a
+  derive provides, is not the target.
+- A bare Rust name never binds to a method. A name the file sees only through
+  the prelude, the standard library or another crate (`Result`, `Option`,
+  `weavatrix_graph::Node`) no longer binds to a repository item that shares
+  it. Rust and Go no longer use the "unique repository symbol match" rule;
+  Python and Java still do.
+- Go imports resolve through the module path in `go.mod`, so import edges
+  survive a checkout whose directory name differs from the module. Inside a
+  `go.mod` module, an import path outside every module is external.
+- Go calls bind in package scope. A call through an import of the standard
+  library or a third-party module never binds to a repository method; that
+  includes versioned paths (`math/rand/v2` is `rand`, `gopkg.in/yaml.v3` is
+  `yaml`). A call on a value binds to a method of the same file, else the one
+  method of that name in its package, else the one in the repository packages
+  the file imports. A bare call never binds to a method.
+- New `provenance.detail` values: `resolved through the Rust module path`,
+  `resolved as an associated function of the named type`, `resolved through
+  a Rust use declaration`, `resolved in the Go package scope`, `resolved
+  through a Go package import`, `resolved as the one method of this name in
+  the Go package`, `resolved as the one method of this name in the imported
+  Go packages`. A target in a file the source imports keeps `resolved through
+  an import of the defining module`, which runtime cycles trust.
+- The Rust module walk remembers each lookup for one reference, so glob
+  cycles (`pub use child::*` with `use super::*`) cost one visit per module.
+
 ## 2.17.17 - 2026-11-13
 
 - `rebuild_graph` applies `mode`, `precision`, and `scope`. `full` parses every

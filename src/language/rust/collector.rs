@@ -1,6 +1,6 @@
 use super::{
     Collector, DomainFact, OwnerUpdate, ReferenceFact, SymbolFact, SymbolLocator,
-    associated_owner_name, attribute_routes, bare_path_name, call_is_locally_scoped, callable_name,
+    associated_owner_name, attribute_routes, bare_path_name, callable_name, path_qualifier,
     route_call, source_span,
 };
 use proc_macro2::Span;
@@ -106,16 +106,20 @@ impl Collector<'_> {
 
     /// A call through a path or a field expression.
     ///
-    /// A bare name, or a `self`, `super` or `crate` path, is written in this
-    /// file's own scope. `Repository::open(..)` ends in somebody else's path,
-    /// and binding it by that final segment alone is how one unrelated `open`
-    /// collects every `File::open` in a repository - the same mistake
-    /// `visit_type_path` already refuses to make for types. The owning segment
-    /// of a two-segment path is still recorded as a reference, so the coupling
-    /// survives without the invented call.
+    /// A bare name is written in this file's own scope. A path call keeps the
+    /// path it was written through (`spans::`, `super::change::`, `Self::`),
+    /// so the analyzer can follow the real module tree instead of binding the
+    /// final segment alone - which is how one unrelated `open` collects every
+    /// `File::open` in a repository. The path is made relative to the file
+    /// exactly as an inline module's `use` targets are. The owning segment of a
+    /// two-segment path is still recorded as a reference, so the coupling
+    /// survives when the call itself cannot be proven.
     pub(super) fn collect_call(&mut self, node: &syn::ExprCall) {
         if let Some(name) = callable_name(&node.func) {
-            if call_is_locally_scoped(&node.func) {
+            if let Some(qualifier) = path_qualifier(&node.func) {
+                let scoped = self.module_scope.scoped(&qualifier);
+                self.add_qualified_call(name, Some(format!("{scoped}::")), node.span());
+            } else if bare_path_name(&node.func).is_some() {
                 self.add_reference(name, EdgeKind::Calls, false, node.span());
             } else {
                 self.add_qualified_call(name, None, node.span());
@@ -126,11 +130,11 @@ impl Collector<'_> {
         }
     }
 
-    /// Records a call whose target lives in a namespace this file does not
-    /// own: a method on the receiver's type, or the tail of somebody else's
-    /// path. It is marked qualified and carries the receiver it was written
-    /// on, which is what keeps `values.push(item)` away from an unrelated
-    /// `fn push`.
+    /// Records a call whose target is not a bare name of this file: a method
+    /// on the receiver's type, or the tail of a module or type path. It is
+    /// marked qualified and carries the receiver it was written on - a value
+    /// name, or a path ending in `::` - which is what keeps
+    /// `values.push(item)` away from an unrelated `fn push`.
     pub(super) fn add_qualified_call(
         &mut self,
         name: String,

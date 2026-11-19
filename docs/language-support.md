@@ -8,11 +8,11 @@ pretend to provide the same semantic depth as a typed adapter.
 
 | Surface | Evidence extracted |
 | --- | --- |
-| Rust | modules, `use`/re-exports, items, impl ownership, traits, scope-bound calls (bare names, `self`/`super`/`crate` paths, `self.method()`) including inside standard formatting macros, tests, Axum/Actix/Rocket-style routes |
+| Rust | modules, `use`/re-exports, items, impl ownership, traits, calls resolved through the module tree (bare names, `mod`/`use`/`pub use`/glob paths, `self`/`super`/`crate` paths, `Type::assoc()`, `self.method()`) including inside standard formatting macros, tests, Axum/Actix/Rocket-style routes |
 | JavaScript / JSX | ESM/CommonJS imports and exports, declarations, members, calls, routes, event clients, and package frameworks (Next.js, Nuxt, React Native, Expo, Electron, Nest, Express, Fastify, and the other package.json frameworks) |
 | TypeScript / TSX | JavaScript evidence plus interfaces, type-only coupling, aliases, and typed member ownership |
 | Python | imports, declarations, classes, calls, decorators, Django/Flask/FastAPI routes, PyTorch and other ML framework imports, `nn.Module` models, and messaging |
-| Go | packages, imports, declarations, receivers, calls, HTTP, and gRPC evidence |
+| Go | packages, imports resolved through `go.mod` module paths, declarations, receivers, package-scoped calls, HTTP, and gRPC evidence |
 | Java | packages, classes, methods, inheritance, Spring endpoints, JMS, and event clients |
 | C# | namespaces, types, members, calls, attributes, and routes |
 | C | includes, declarations, functions, calls, and bindings into Java (JNI), Go (cgo), C# (P/Invoke), Python (pybind11, nanobind, cffi), Node (node-addon), and Rust (cxx) |
@@ -78,14 +78,32 @@ not connected to an arbitrary same-named symbol. Static reachability is not
 reported as measured coverage, and optional evidence that is absent remains
 explicitly absent.
 
-A Rust call binds only to a name the referencing file can name: a bare
-identifier, a `self`, `super` or `crate` path, or `self.method()`, whose
-receiver type is proven by the enclosing impl block. `values.push(item)` is
-`Vec::push` and `Repository::open(root)` ends in another type's namespace, so
-neither binds to a same-named symbol in this repository; the owning segment of
-a two-segment path is still recorded as a type reference. The consequence is
-an under-approximation: an associated call to a type this repository does own,
-such as `Analyzer::default()`, is also left unresolved rather than guessed.
+A Rust call binds only to a name the referencing file can name through the
+module tree it declares: `mod` items (including `#[path]`, `mod.rs` and
+`name.rs`, and the directory of a `tests/`, `benches/`, `examples/` or
+`src/bin/` target root), `use` declarations with their aliases, `pub use`
+re-exports, unambiguous glob imports, and `crate`, `self` and `super` paths.
+`spans::trim_pairs(..)` and `workflow::change_impact(..)` through a
+re-export are calls. `Analyzer::default()` binds to the method of the impl
+whose self type is the `Analyzer` the path names; a same-named type elsewhere,
+or a method only a derive provides, is not it. `self.method()` binds to a
+method of the enclosing impl's file. `values.push(item)` is `Vec::push`: a
+method call on any other receiver stays unresolved, because the receiver type
+is not inferred. A bare name never binds to a method, and a name the file sees
+only through the prelude, the standard library or another crate (`Result`,
+`Option`, `serde_json::Value`) never binds to a repository item that shares
+it.
+
+A Go name binds in package scope. A call through the import of a package
+outside the repository (`fmt.Errorf`, `json.Marshal`, `rand.Shuffle` from
+`math/rand/v2`) never binds to a repository symbol; through a repository
+package it binds only inside that package's directory, located from the
+module path in `go.mod`. A call on a value (`t.Errorf`, `mu.Lock`) binds to a
+method of the same file, else the one method of that name in its package,
+else the one in the repository packages the file imports. That last step is
+a name match: it can bind `err.Error()` or `t.Run()` to the only repository
+method of that name. A bare call is the file's, its package's or a
+dot-imported package's function, never a method.
 
 ## Lossless guarantee
 
