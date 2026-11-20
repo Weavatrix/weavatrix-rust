@@ -44,7 +44,13 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         )
     } else {
         let base_text = base.to_string();
-        let unchanged = line_ending_only(state, &repository, &analyzer, base, &baseline)?;
+        let unchanged = super::revision::worktree::resized_line_ending_only(
+            state,
+            &repository,
+            &analyzer,
+            base,
+            &baseline,
+        )?;
         compare(
             (&baseline, state.graph()),
             &base_text,
@@ -67,38 +73,6 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         ],
     );
     Ok(report)
-}
-
-/// Worktree files Git holds unchanged although their graph nodes differ.
-///
-/// A CRLF checkout of an LF blob is unchanged for Git, but its file node
-/// carries the CRLF size and its declarations CRLF source fingerprints. Only
-/// files whose size moved are checked, and only those that `git diff` would
-/// not report are returned.
-fn line_ending_only(
-    state: &RepositoryState,
-    repository: &Repository,
-    analyzer: &Analyzer,
-    base: weavatrix_git::ObjectId,
-    baseline: &Graph,
-) -> Result<BTreeSet<String>, String> {
-    let resized = state
-        .graph()
-        .nodes()
-        .iter()
-        .filter(|node| node.kind == weavatrix_graph::NodeKind::File)
-        .filter(|node| {
-            baseline.node(node.id.as_str()).is_some_and(|before| {
-                before.attributes.get("bytes") != node.attributes.get("bytes")
-            })
-        })
-        .map(|node| node.label.clone())
-        .collect::<BTreeSet<_>>();
-    if resized.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let blobs = super::revision::worktree::baseline_blobs(analyzer, repository, base)?;
-    super::revision::worktree::line_ending_only(state, repository, &blobs, &resized)
 }
 
 /// The structural diff of two graphs. Nodes owned by a file in `unchanged`
