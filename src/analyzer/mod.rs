@@ -1,9 +1,13 @@
 //! Repository scan, extraction, resolution, and snapshot orchestration.
 
+#[cfg(test)]
+mod framework_tests;
 mod imports;
 mod mounts;
 mod pipeline;
 mod references;
+pub(crate) mod scan_exclusions;
+pub(crate) mod scan_policy;
 mod state;
 mod support;
 

@@ -199,12 +199,12 @@ fn select_by_module_mention(
 }
 
 fn parent_module(path: &str) -> Option<String> {
-    let normalized = path.replace('\\', "/");
-    let parent = Path::new(&normalized).parent()?.file_name()?.to_str()?;
-    let module = parent.to_ascii_lowercase();
     const SKIP: &[&str] = &[
         "src", "test", "tests", "source", "crate", "lib", "main", "internal", "common", "core",
     ];
+    let normalized = path.replace('\\', "/");
+    let parent = Path::new(&normalized).parent()?.file_name()?.to_str()?;
+    let module = parent.to_ascii_lowercase();
     (module.len() >= 5 && !SKIP.contains(&module.as_str())).then_some(module)
 }
 

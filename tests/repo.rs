@@ -11,6 +11,8 @@ mod tool_fixture;
 #[path = "web3_support/mod.rs"]
 mod web3_support;
 
+#[path = "repo/scan/clone_scope.rs"]
+mod clone_scope;
 #[path = "repo/duplicate_evidence.rs"]
 mod duplicate_evidence;
 #[path = "repo/duplicate_visibility.rs"]
@@ -29,7 +31,11 @@ mod health_cycles;
 mod health_nested_cargo;
 #[path = "repo/mermaid_flowcharts.rs"]
 mod mermaid_flowcharts;
-#[path = "repo/web3_consumers.rs"]
+#[path = "repo/scan/scan_policy.rs"]
+mod scan_policy;
+#[path = "repo/web3/consumers.rs"]
 mod web3_consumers;
-#[path = "repo/web3_integration.rs"]
+#[path = "repo/web3/integration.rs"]
 mod web3_integration;
+#[path = "repo/scan/worktree_line_endings.rs"]
+mod worktree_line_endings;

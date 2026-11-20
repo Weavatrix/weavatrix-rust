@@ -1,3 +1,5 @@
+#[cfg(feature = "lang-rust")]
+use crate::support::GitFixture;
 use blazingly_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -145,4 +147,143 @@ fn collect_files(root: &Path, visit: &mut impl FnMut(&Path)) {
 fn physical_lines(source: &str) -> usize {
     source.bytes().filter(|byte| *byte == b'\n').count()
         + usize::from(!source.is_empty() && !source.ends_with('\n'))
+}
+
+#[test]
+#[cfg(feature = "lang-rust")]
+fn detection_reads_a_pattern_when_the_title_is_wrong() {
+    let fixture = GitFixture::new();
+    fixture.write(
+        "src/lib.rs",
+        "pub mod boundary;\npub mod disk;\npub mod make;\n",
+    );
+    fixture.write(
+        "src/boundary/mod.rs",
+        "pub trait Store { fn load(&self) -> u32; fn save(&self, value: u32); }\n",
+    );
+    fixture.write(
+        "src/disk/mod.rs",
+        "use crate::boundary::Store;\npub struct Disk;\nimpl Store for Disk {\n    fn load(&self) -> u32 { 1 }\n    fn save(&self, _value: u32) {}\n}\n",
+    );
+    fixture.write(
+        "src/make/mod.rs",
+        "use crate::boundary::Store;\nuse crate::disk::Disk;\npub fn make_one() -> Disk { Disk }\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = operations::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let patterns = report["architecture_hypotheses"]["detection"]["patterns"]
+        .as_array()
+        .unwrap();
+    let repository = patterns
+        .iter()
+        .find(|item| item["name"] == "repository")
+        .unwrap_or_else(|| panic!("{report}"));
+    let factory = patterns
+        .iter()
+        .find(|item| item["name"] == "factory_method")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(repository["status"], "SUPPORTED", "{report}");
+    assert_eq!(factory["status"], "SUPPORTED", "{report}");
+    let evidence = factory["evidence"].as_array().unwrap();
+    assert!(
+        evidence.iter().any(|item| item["cue"] == "shape"),
+        "{report}"
+    );
+}
+
+#[test]
+#[cfg(feature = "lang-rust")]
+fn detection_names_an_unfinished_port_and_a_structural_impl() {
+    let fixture = GitFixture::new();
+    fixture.write("src/lib.rs", "pub mod port;\n");
+    fixture.write(
+        "src/port/mod.rs",
+        "pub trait Store { fn load(&self) -> u32; fn save(&self, value: u32); }\npub struct Disk;\nimpl Store for Disk { fn load(&self) -> u32 { 1 } fn save(&self, _value: u32) {} }\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = operations::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let detection = &report["architecture_hypotheses"]["detection"];
+    let patterns = detection["patterns"].as_array().unwrap();
+    let repository = patterns
+        .iter()
+        .find(|item| item["name"] == "repository")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(repository["status"], "CANDIDATE", "{report}");
+    let gap = detection["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "unfinished" && item["pattern"] == "repository")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(gap["status"], "CANDIDATE", "{report}");
+    assert_eq!(detection["health"]["status"], "CANDIDATE", "{report}");
+    assert_eq!(detection["health"]["gaps"].as_u64(), Some(1), "{report}");
+    rule_table_rows_stay_requestable(&mut engine, detection);
+
+    let fixture = GitFixture::new();
+    fixture.write(
+        "src/lib.rs",
+        "pub mod boundary;\npub mod disk;\npub mod make;\n",
+    );
+    fixture.write(
+        "src/boundary/mod.rs",
+        "pub trait Store { fn load(&self) -> u32; fn save(&self, value: u32); }\n",
+    );
+    fixture.write(
+        "src/disk/mod.rs",
+        "pub struct Disk;\nimpl Disk { pub fn load(&self) -> u32 { 1 } pub fn save(&self, _value: u32) {} }\n",
+    );
+    fixture.write(
+        "src/make/mod.rs",
+        "use crate::boundary::Store;\nuse crate::disk::Disk;\npub fn make_one(_store: &dyn Store) -> Disk { Disk }\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = operations::call(&mut engine, "architecture_inventory", json!({})).unwrap();
+    let patterns = report["architecture_hypotheses"]["detection"]["patterns"]
+        .as_array()
+        .unwrap();
+    let repository = patterns
+        .iter()
+        .find(|item| item["name"] == "repository")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(repository["status"], "SUPPORTED", "{report}");
+    let detection = &report["architecture_hypotheses"]["detection"];
+    assert_eq!(
+        detection["architecture"]["name"], "ports_and_adapters",
+        "{report}"
+    );
+    assert_eq!(detection["architecture"]["status"], "CANDIDATE", "{report}");
+    assert_eq!(
+        detection["architecture"]["basis"], "cross-directory ports point inward",
+        "{report}"
+    );
+    assert_eq!(detection["health"]["status"], "CANDIDATE", "{report}");
+    assert_eq!(
+        detection["health"]["style"], "ports_and_adapters",
+        "{report}"
+    );
+}
+
+/// The summary counts the rule table; its rows are behind `response_detail`.
+#[cfg(feature = "lang-rust")]
+fn rule_table_rows_stay_requestable(engine: &mut Weavatrix, detection: &blazingly_json::Value) {
+    assert!(detection.get("closure").is_none(), "{detection}");
+    let rows = json!({"response_detail": "full"});
+    let unabridged = operations::call(engine, "architecture_inventory", rows).unwrap();
+    let closure = unabridged["architecture_hypotheses"]["detection"]["closure"]
+        .as_array()
+        .unwrap();
+    let proof = |name: &str| {
+        let row = closure.iter().find(|item| item["name"] == name);
+        row.unwrap()["proof"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(proof("repository"), "shape");
+    assert_eq!(proof("bridge"), "title");
+    assert_eq!(proof("singleton"), "hint");
+    let counted = &detection["rule_reference"];
+    assert_eq!(counted["patterns_total"], closure.len(), "{detection}");
+    for kind in ["shape", "hint", "title"] {
+        let rows = closure.iter().filter(|item| item["proof"] == kind).count();
+        assert_eq!(counted["closure"][kind], rows, "{detection}");
+    }
 }

@@ -3,8 +3,10 @@
 mod candidates;
 mod configuration;
 mod languages;
+mod native;
 mod paths;
 mod resolution;
+mod scopes;
 mod specifiers;
 mod swift;
 
@@ -13,8 +15,9 @@ use crate::language::{ImportFact, Language};
 use crate::model::{Diagnostic, Result};
 use paths::package_name;
 use resolution::ResolutionContext;
+pub(super) use scopes::{GoPackage, ImportScopes, ImportedBinding, RustScopes, RustUse};
 use specifiers::{SpecifierClass, classify_specifier};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use weavatrix_graph::{Edge, EdgeKind, GraphBuilder, Node, NodeId, NodeKind};
 
@@ -26,49 +29,30 @@ pub(super) struct PendingImport {
     pub import: ImportFact,
 }
 
-/// The exact local import surface available to each source file.
-#[derive(Default)]
-pub(super) struct ImportScopes {
-    /// Imported files plus everything reachable through re-export barrels.
-    files: BTreeMap<String, BTreeSet<String>>,
-    /// Exact local name -> exported name and defining import path.
-    bindings: BTreeMap<String, BTreeMap<String, BTreeSet<ImportedBinding>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct ImportedBinding {
-    pub(super) path: String,
-    pub(super) imported: String,
-    /// Whether `path` was reached through the imported module's re-export
-    /// surface rather than named directly by the import specifier.
-    pub(super) forwarded: bool,
-}
-
-impl ImportScopes {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    pub(super) fn files(&self, source: &str) -> Option<&BTreeSet<String>> {
-        self.files.get(source)
-    }
-
-    pub(super) fn bindings(&self, source: &str, local: &str) -> Option<&BTreeSet<ImportedBinding>> {
-        self.bindings.get(source)?.get(local)
-    }
+/// What import resolution reads besides the imports themselves.
+pub(super) struct ImportSources<'a> {
+    pub files: &'a BTreeMap<String, NodeId>,
+    /// Per-file symbol tables; a Rust `mod` item is recognized by its symbol.
+    pub symbols: &'a HashMap<String, HashMap<String, Vec<NodeId>>>,
+    pub repository_label: &'a str,
+    pub root: &'a Path,
 }
 
 pub(super) fn resolve(
     graph: &mut GraphBuilder,
-    files: &BTreeMap<String, NodeId>,
-    repository_label: &str,
-    root: &Path,
+    sources: &ImportSources<'_>,
     imports: Vec<PendingImport>,
     reexports: Vec<PendingImport>,
 ) -> Result<(ImportScopes, Vec<Diagnostic>)> {
-    let context = ResolutionContext::new(files, repository_label, root, &imports);
+    let files = sources.files;
+    let context = ResolutionContext::new(files, sources.repository_label, sources.root, &imports);
+    let native_items = imports.iter().chain(&reexports).collect::<Vec<_>>();
+    let rust = native::rust_scopes(&context, files, sources.symbols, &native_items);
+    let go = native::go_scopes(&context, files, &native_items);
     let forwards = resolve_reexports(graph, files, &context, reexports)?;
     let (mut scopes, diagnostics) = resolve_imports(graph, files, &context, imports, &forwards)?;
+    scopes.rust = rust;
+    scopes.go = go;
     swift::add_module_scopes(&mut scopes, files);
     Ok((scopes, diagnostics))
 }
@@ -115,7 +99,7 @@ fn resolve_imports(
     imports: Vec<PendingImport>,
     forwards: &BTreeMap<String, Vec<String>>,
 ) -> Result<(ImportScopes, Vec<Diagnostic>)> {
-    let mut scopes = ImportScopes::new();
+    let mut scopes = ImportScopes::default();
     let mut diagnostics = Vec::new();
     for item in imports {
         // A `use` inside an inline Rust module can resolve to an item owned by

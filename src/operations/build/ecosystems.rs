@@ -81,8 +81,9 @@ pub(super) fn npm_member(state: &RepositoryState, manifest: &str, dir: &str) -> 
         targets: Vec::new(),
         modules: Vec::new(),
         tasks: render::script_tasks(&state.snapshot().repository, manifest, &package.scripts),
-        dependencies: dependencies.clone(),
-        internal_dependencies: dependencies,
+        // Members and local project references only; a workspace links members later.
+        internal_dependencies: Vec::new(),
+        dependencies,
     };
     ecosystem_details::typescript_projects(state, &mut member);
     member

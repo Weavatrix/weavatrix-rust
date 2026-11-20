@@ -102,15 +102,18 @@ fn push_hit(hits: &mut Vec<Value>, hit: &Hit<'_>) {
 }
 
 fn witness(hit: &Hit<'_>, relation: &str, node: Value) -> Value {
-    json!({
+    let mut witness = json!({
         "seed": hit.seed.id,
         "change": hit.change,
         "relation": relation,
         "distance": hit.distance,
         "revision": hit.revision,
-        "coarse": hit.coarse,
-        "node": node
-    })
+        "coarse": hit.coarse
+    });
+    if let Some(object) = witness.as_object_mut() {
+        object.insert("node".to_owned(), node);
+    }
+    witness
 }
 
 pub(super) fn file_node<'a>(graph: &'a Graph, path: &str) -> Option<&'a Node> {

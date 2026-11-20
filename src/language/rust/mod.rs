@@ -8,11 +8,11 @@ use syn::visit::Visit;
 use weavatrix_graph::{EdgeKind, NodeKind};
 
 use endpoints::{
-    associated_owner_name, attribute_routes, bare_path_name, call_is_locally_scoped, callable_name,
+    associated_owner_name, attribute_routes, bare_path_name, callable_name, path_qualifier,
     route_call,
 };
 use module_scope::{ModuleScope, OwnerScope, OwnerUpdate, sort_facts};
-use syntax::{attributes_mark_test, impl_owner, source_span, use_tree_targets};
+use syntax::{attributes_mark_test, impl_owner, source_span, use_binding, use_tree_targets};
 
 mod collector;
 mod endpoints;
@@ -247,8 +247,10 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         for target in use_tree_targets(&node.tree) {
+            let binding = use_binding(&target);
             let target = self.module_scope.target(&target);
-            let fact = ImportFact::new(target, source_span(self.path, node.span()));
+            let fact = ImportFact::new(target, source_span(self.path, node.span()))
+                .with_bindings(binding.into_iter().collect());
             if matches!(node.vis, syn::Visibility::Inherited) {
                 self.facts.imports.push(fact);
             } else {

@@ -28,23 +28,31 @@ pub fn endpoints(state: &RepositoryState, args: &Value) -> Result<Value, String>
         return neighbors(state, &json!({"label": endpoint.id.as_str()}));
     }
     let total = endpoints.len();
-    let truncated = if let Some(max) = optional_u64(args, "max_results")? {
-        if max == 0 || max > 500 {
-            return Err("max_results must be between 1 and 500".to_owned());
-        }
-        let max = usize::try_from(max).unwrap_or(500);
-        let truncated = total > max;
-        endpoints.truncate(max);
-        truncated
-    } else {
-        false
-    };
-    let returned = endpoints.len();
-    let endpoints = endpoints.into_iter().map(compact_node).collect::<Vec<_>>();
+    let max = optional_u64(args, "max_results")?.unwrap_or(DEFAULT_PAGE);
+    if max == 0 || max > 500 {
+        return Err("max_results must be between 1 and 500".to_owned());
+    }
+    let max = usize::try_from(max).unwrap_or(500);
+    let offset = super::super::page_offset(args)?.min(total);
+    let page = endpoints
+        .into_iter()
+        .skip(offset)
+        .take(max)
+        .map(compact_node)
+        .collect::<Vec<_>>();
+    let returned = page.len();
+    let end = offset.saturating_add(returned);
     Ok(json!({
-        "endpoints": endpoints,
+        "endpoints": page,
         "endpoints_total": total,
+        "offset": offset,
         "returned": returned,
-        "truncated": truncated
+        "truncated": end < total || offset > 0,
+        "has_more": end < total,
+        "next_cursor": (end < total).then(|| format!("v1:{end}"))
     }))
 }
+
+/// One page of the inventory unless the caller asks for another size: a
+/// large router tree has hundreds of routes.
+const DEFAULT_PAGE: u64 = 100;

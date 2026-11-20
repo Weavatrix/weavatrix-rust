@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased
+
+- Rust calls resolve through the module tree the source declares.
+  `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
+  `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,
+  `#[path]` modules, `Type::assoc()` and `Self::assoc()` are calls edges. A
+  module reference that only restates such a call is no longer emitted.
+- `mod x;` in `tests/*.rs`, `benches/*.rs`, `examples/*.rs` and
+  `src/bin/*.rs` resolves next to that file, as Cargo builds it.
+- `Type::assoc()` binds only to a method of an impl whose self type is the
+  type the path names. A same-named type elsewhere, or a method that only a
+  derive provides, is not the target.
+- A bare Rust name never binds to a method. A name the file sees only through
+  the prelude, the standard library or another crate (`Result`, `Option`,
+  `weavatrix_graph::Node`) no longer binds to a repository item that shares
+  it. Rust and Go no longer use the "unique repository symbol match" rule;
+  Python and Java still do.
+- Go imports resolve through the module path in `go.mod`, so import edges
+  survive a checkout whose directory name differs from the module. Inside a
+  `go.mod` module, an import path outside every module is external.
+- Go calls bind in package scope. A call through an import of the standard
+  library or a third-party module never binds to a repository method; that
+  includes versioned paths (`math/rand/v2` is `rand`, `gopkg.in/yaml.v3` is
+  `yaml`). A call on a value binds to a method of the same file, else the one
+  method of that name in its package, else the one in the repository packages
+  the file imports. A bare call never binds to a method.
+- New `provenance.detail` values: `resolved through the Rust module path`,
+  `resolved as an associated function of the named type`, `resolved through
+  a Rust use declaration`, `resolved in the Go package scope`, `resolved
+  through a Go package import`, `resolved as the one method of this name in
+  the Go package`, `resolved as the one method of this name in the imported
+  Go packages`. A target in a file the source imports keeps `resolved through
+  an import of the defining module`, which runtime cycles trust.
+- The Rust module walk remembers each lookup for one reference, so glob
+  cycles (`pub use child::*` with `use super::*`) cost one visit per module.
+
+- One directory policy for every repository walk: the graph build and
+  refresh, `search_code`, `find_duplicates`, and revision blobs for
+  `change_impact`, `graph_diff`, `select_tests` and `verified_change`.
+  `build`, `dist` and `coverage` are skipped only directly under the
+  repository root, so a nested module such as `src/operations/build/` is in
+  the graph, the search index and every tool. Package stores, environments,
+  VCS metadata, `target` and agent worktrees stay out at any depth.
+- `graph_stats.scan_exclusions` lists skipped directories that hold readable
+  files and that Git does not ignore; `module_map` and `run_audit.scope` carry
+  it when it is not empty. `run_audit.scope` also counts production, test and
+  classified files and names the largest classified directories. Rust modules
+  under `src/` named `build`, `ci`, `docs` or `scripts` count as product code.
+- Worktree changes match `git diff <base>`: a CRLF checkout of an LF blob is
+  no change under `core.autocrlf` (read from the system config of the `git`
+  on `PATH`, including Scoop and portable installs) or a `text`/`eol`
+  attribute; a tracked file that is ignored since and edited is still a
+  change. `graph_diff` compares such files without their byte length and
+  source fingerprints instead of reporting every declaration as changed.
+- `find_duplicates` gives files under nested `build`/`dist`/`coverage` a
+  function-fragment pass (`statistics.nested_output_files`) and reports pairs
+  dropped inside agent worktrees as `suppressed.policy_excluded_pairs`.
+- A truncated `search_code` answer over nested roots keeps the first matches
+  by repository path.
+
 ## 2.17.17 - 2026-11-13
 
 - `rebuild_graph` applies `mode`, `precision`, and `scope`. `full` parses every

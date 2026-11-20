@@ -14,7 +14,9 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
             }
         });
     }
-    if let Some(documented) = documented(tool, name) {
+    if let Some(documented) =
+        super::bounds::documented(tool, name).or_else(|| documented(tool, name))
+    {
         return documented;
     }
     if matches!(
@@ -115,6 +117,24 @@ fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
         ("cross_repo_git", "repositories") => Some(json!({
             "type": "array",
             "description": "Local repositories. A path string, or an object with path and an optional name.",
+            "items": {
+                "oneOf": [
+                    {"type": "string"},
+                    {
+                        "type": "object",
+                        "required": ["path"],
+                        "properties": {
+                            "path": {"type": "string"},
+                            "name": {"type": "string"}
+                        }
+                    }
+                ]
+            }
+        })),
+        ("architecture_inventory" | "find_duplicates", "repositories") => Some(json!({
+            "type": "array",
+            "maxItems": 8,
+            "description": "Local repositories. A path string, or an object with path and an optional name. One to eight. Omit it to review only the active repository.",
             "items": {
                 "oneOf": [
                     {"type": "string"},

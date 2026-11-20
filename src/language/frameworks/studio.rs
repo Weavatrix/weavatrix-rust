@@ -1,5 +1,5 @@
 //! Studio and build specs left beside C and C++ sources: Visual Studio,
-//! Qt Creator, Unreal, JUCE, Godot, Unity, CMake, Meson, and Conan.
+//! Qt Creator, Unreal, JUCE, Godot, Unity, `CMake`, Meson, and Conan.
 
 use super::{app, framework, push};
 use crate::language::FileFacts;
@@ -193,10 +193,10 @@ fn unreal(path: &str, text: &str) -> FileFacts {
         .get("FriendlyName")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    if let Some(name) = module.or(friendly).or_else(|| Some(stem(path))) {
-        if !name.is_empty() {
-            push(&mut facts, app(path, text, &name, &name));
-        }
+    if let Some(name) = module.or(friendly).or_else(|| Some(stem(path)))
+        && !name.is_empty()
+    {
+        push(&mut facts, app(path, text, &name, &name));
     }
     facts
 }
@@ -204,10 +204,10 @@ fn unreal(path: &str, text: &str) -> FileFacts {
 fn unity(path: &str, text: &str) -> FileFacts {
     let mut facts = FileFacts::default();
     push(&mut facts, framework(path, text, "{", "unity"));
-    if let Ok(value) = blazingly_json::from_str::<Value>(text) {
-        if let Some(name) = value.get("name").and_then(Value::as_str) {
-            push(&mut facts, app(path, text, name, name));
-        }
+    if let Ok(value) = blazingly_json::from_str::<Value>(text)
+        && let Some(name) = value.get("name").and_then(Value::as_str)
+    {
+        push(&mut facts, app(path, text, name, name));
     }
     facts
 }

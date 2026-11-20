@@ -10,14 +10,28 @@ schemas are authoritative.
 
 ## Graph and orientation
 
-- `graph_stats`: root, revision, freshness, and graph counts. The build's
-  capability matrix is static, so it is returned only with
-  `include_capabilities`; `run_audit` takes the same argument.
+- `graph_stats`: revision, freshness, and graph counts; the root is on
+  `repository_context`. The build's capability matrix is static, so it is
+  returned only with `include_capabilities`; `run_audit` takes the same
+  argument. Every walk
+  (graph, refresh, `search_code`, clones, revision blobs) shares one
+  directory policy: `.git`, `.hg`, `.svn`, `.venv`, `__pycache__`,
+  `node_modules`, `target`, `vendor`, `.worktrees` and `.claude/worktrees`
+  are skipped at any depth, `build`, `dist` and `coverage` only directly
+  under the repository root. A nested `build/` is source; one the repository
+  ignores stays out through its own ignore files. `scan_exclusions.directories`
+  names, at most 20, skipped directories that hold files the graph would read
+  and that Git does not ignore itself (`path`, `reason`, `candidate_files`).
+  `module_map` and `run_audit.scope` carry the same object only when it is
+  not empty.
 - `get_node`, `get_neighbors`: exact nodes and typed direct relationships. The neighbor seed and each neighbor node are id, label, kind, language, and span unless `response_detail` is `full`. A compact row also carries direction, relation, and, when present, coupling and the call line. Test and classified neighbors stay out unless opted in.
 - `query_graph`: exact seeds stay exact; a `question` is ranked against
   names, paths, and kinds. The walk is a witness subgraph: every returned
-  edge has shown endpoints, or the hop is listed on `frontier`. Each edge is
-  source, target, kind, and, when present, coupling and the call line.
+  edge has shown endpoints, and a hop the node cap cut is counted on
+  `omitted.count`; `include_frontier` lists up to 200 of them by node id and
+  relation. `max_nodes` (80 from exact seeds, 30 from a question) never
+  counts the seeds. Each edge is source, target, kind, and, when present,
+  coupling and the call line.
 - `god_nodes`, `shortest_path`: connectivity review and typed paths with
   per-hop witnesses. `max_hops` and `max_edges` bound the search. `path_kind`
   selects calls, dependency, or documentation hops. Mixed hops are not an
@@ -28,20 +42,34 @@ schemas are authoritative.
   parameters and explaining boundary edges are in the result.
 - `build_graph`: workspace aggregators, members, targets and runner
   configurations from manifest evidence; no build tool is executed.
+  `internal_dependencies` follow the dependency cap with their own totals, and
+  entity ids name the repository by a 64-bit digest of its root.
 
 ## Change impact and exact context
 
-- `get_dependents`: bounded reverse blast radius. The seed and each dependent are id, label, kind, language, and span.
+- `get_dependents`: bounded reverse blast radius. The seed and each dependent are id, label, kind, language, and span. `max_nodes` counts dependents only; `seed_count` counts the seeds, `include_seeds` lists a path seed's declarations, and `include_frontier` lists the cut hops.
 - `change_impact`: Git changes mapped onto declarations when a baseline
   graph can be built. Transport `status` is `COMPLETE` when the operation
   finished; `evidence_completeness` is `INCOMPLETE` when a seed is missing,
   the walk was capped, or the requested baseline is unavailable. A missing
   file node is not proof of no dependents. File-level fallback is `coarse`.
-  Impacted nodes are id, label, kind, language, and span.
+  Impacted nodes are id, label, kind, language, and span. `changed_symbols`
+  lists at most `max_changed_symbols` (default 25), walked edits first;
+  `changed_symbols_total` and `change_counts` count all of them, and a
+  `line_shift` is listed only with `include_line_shifts`. The worktree is
+  compared with the baseline the way `git diff <base>` compares it: after
+  Git's clean conversion (`text`, `text=auto`, `eol`, `binary` attributes and
+  `core.autocrlf` from the system, global, repository and worktree config of
+  the `git` on `PATH`), with the index stat cache as the fast path, so a CRLF
+  checkout of an LF blob is no change. `select_tests`, `verified_change` and
+  `graph_diff` without `head_ref` use the same comparison.
 - `verified_change`: impact, architecture, duplicate, API, and optional test
   evidence for plan/verify phases. `impact_depth` and `max_impact_nodes` bound
   the embedded blast radius. Selected symbols are compact nodes. Data-flow
   edges are source, target, kind, and, when present, coupling and the call line.
+  The verdict reads the complete checks; by default the heavy sections are
+  summarized with their totals, and `detail: "full"` or `sections` returns
+  them as produced.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
 - `select_tests`: the suites a change most plausibly needs to run - changed
   suites, runner naming conventions in reverse, and suites reached through
@@ -123,14 +151,41 @@ is weak evidence for each of them, and profiler attribution it is not.
 
 ## APIs and architecture
 
-- `list_endpoints`, `trace_endpoint`: compact HTTP inventory (`max_results` pages `list_endpoints` and reports `endpoints_total`) and route neighborhoods. An App Router `route.*` file under `app` contributes one endpoint per exported HTTP method. The URL is the directory path; route groups are omitted. Private folders, parallel slots, and intercepting segments are not turned into a guessed URL. A Go struct that embeds `Unimplemented*Server` contributes `GRPC Service/Method`. A file whose first statement is `"use server"` contributes `ACTION /path/name` for each exported function. Page, layout, and route modules stay on their own rules. Generated `protoc-gen-go` files (`.pb.go`) are not indexed as symbols.
+- `list_endpoints`, `trace_endpoint`: compact HTTP inventory (a page of `max_results`, default 100, with `endpoints_total` and a `next_cursor`) and route neighborhoods (compact rows unless `response_detail` is `full`; a capped walk is `INCOMPLETE`). An App Router `route.*` file under `app` contributes one endpoint per exported HTTP method. The URL is the directory path; route groups are omitted. Private folders, parallel slots, and intercepting segments are not turned into a guessed URL. A Go struct that embeds `Unimplemented*Server` contributes `GRPC Service/Method`. A file whose first statement is `"use server"` contributes `ACTION /path/name` for each exported function. Page, layout, and route modules stay on their own rules. Generated `protoc-gen-go` files (`.pb.go`) are not indexed as symbols.
 - `trace_api_contract`: cross-repository HTTP, GraphQL, gRPC, Kafka,
   RabbitMQ/AMQP, JMS, NATS, SQS, and SNS evidence.
 - `architecture_inventory`: bounded observed architecture summary and
   independent style hypotheses by default, with complete edge and
-  cycle-candidate totals; `detail: "full"` returns paged typed evidence.
+  cycle-candidate totals; `detail: "full"` returns paged typed evidence, 50
+  rows per list by default with each list's total, and an `edge_cursor` page
+  does not repeat the sections the first page carried.
   Hypotheses report observed signals, contradictions, unknowns, and status;
   they do not reuse the target contract's declared style.
+  `detection.architecture.name` is the ranked style and `detection.patterns`
+  names each design pattern whose rule-table cues hit, including a structure
+  cue when the title is different. `detection.gaps` names an unfinished
+  pattern and a proved pattern that should replace a weaker one.
+  The summary and a compact page carry the same bounded hypotheses overview:
+  `architecture_hypotheses.evidence` is `inline` while that section fits 6000
+  bytes and `digest` past it. A digest keeps every hypothesis and pattern as
+  name and status, every gap as kind and pattern, and health as status,
+  basis, style, and smell names. `detection.rule_reference` counts the rule
+  table by proof. `response_detail: "full"` returns the unabridged section on
+  the first page: observed signals, evidence, smell paths, the notes,
+  `pattern_catalog`, `style_rank`, and `detection.closure`, which says whether
+  each pattern is proved from structure, only hinted, or only titled.
+  A cross-directory port or an inward directory
+  chain can name that style when the folder title is wrong, and mvc, mvp,
+  mvvm, cqrs, event_sourcing, event_bus, pub_sub, or plugin can name it when
+  no ranked style cleared.
+  `detection.health` summarizes the style, proved patterns, named patterns,
+  and open gaps. Uncontrolled code is counted there and does not by itself
+  raise health. Style smells stay on `health.smells`. `architecture.idiom`
+  names a language layout when that language and its folders are present, and
+  it names the style only after ranked styles miss. `repositories`, one to
+  eight, adds `detection.services` with nodes, package links, a topology,
+  gaps, and weak spots. The table is
+  `weavatrix.architecture-rules.v1`.
 - `get_architecture_contract`, `verify_architecture`: local target policy.
   The contract answer also carries `observed` facts.
 - `explain_architecture_violation`, `propose_architecture_exception`: bounded
@@ -253,7 +308,10 @@ release.
 
 Repository-state operations execute against an identified root and revision;
 results that cross repositories or revisions label those boundaries
-explicitly. Large collections expose `total`, `has_more`, and `next_cursor`.
+explicitly. Every answer carries `repository_context` with the root printed
+one way (no `\\?\` prefix, `/` separators), Git HEAD, scan revision, and graph
+age; `expected_repository` accepts that root or its bare folder name. Large
+collections expose `total`, `has_more`, and `next_cursor`.
 Evidence records carry extractor, evidence class, confidence, and optional
 source span. Ambiguous short symbol names are rejected instead of attached to
 a guessed target.

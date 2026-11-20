@@ -1,3 +1,4 @@
+use crate::language::ImportBindingFact;
 use proc_macro2::{LineColumn, Span};
 use syn::UseTree;
 use weavatrix_graph::{SourcePosition, SourceSpan};
@@ -65,6 +66,29 @@ pub(super) fn impl_owner(ty: &syn::Type) -> Option<String> {
 
 pub(super) fn use_tree_targets(tree: &UseTree) -> Vec<String> {
     use_tree_targets_with_prefix(tree, "")
+}
+
+/// The name one `use` target binds and the item it imports: `c` for
+/// `a::b::c`, `c` from `b` for `a::b as c`, `a` for `a::self`, `*` for a
+/// glob. Read before a `#[path]` alias rewrites the target to a file, so the
+/// item survives that rewrite. `as _` binds nothing.
+pub(super) fn use_binding(target: &str) -> Option<ImportBindingFact> {
+    let (path, alias) = match target.split_once(" as ") {
+        Some((path, alias)) => (path, Some(alias.trim())),
+        None => (target, None),
+    };
+    let mut segments = path.rsplit("::").map(str::trim);
+    let last = segments.next()?;
+    let imported = if last == "self" {
+        segments.next()?
+    } else {
+        last
+    };
+    let local = alias.unwrap_or(imported);
+    (!imported.is_empty() && local != "_").then(|| ImportBindingFact {
+        imported: imported.to_owned(),
+        local: local.to_owned(),
+    })
 }
 
 /// Makes `self` and `super` paths relative to the source file. The file-level

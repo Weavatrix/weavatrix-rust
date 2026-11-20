@@ -109,7 +109,11 @@ fn many_agents_on_a_child_skip_the_launch_scan() {
         .expect("shop");
     let after = engine.call("list_known_repos", json!({})).expect("after");
     let repos = after["repositories"].as_array().expect("repos");
-    assert!(repos.iter().any(|value| canon(value) == canon_path(&parent.join("shop"))));
+    assert!(
+        repos
+            .iter()
+            .any(|value| canon(value) == canon_path(&parent.join("shop")))
+    );
     assert!(repos.iter().all(|value| canon(value) != launch));
     let _ = fs::remove_dir_all(&parent);
 }

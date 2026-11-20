@@ -29,6 +29,7 @@ impl RepositoryState {
             built_at: Instant::now(),
             weak_components: Arc::new(OnceLock::new()),
             census: Arc::new(OnceLock::new()),
+            exclusions: Arc::new(OnceLock::new()),
         })
     }
 
@@ -51,7 +52,15 @@ impl RepositoryState {
             built_at: Instant::now(),
             weak_components: Arc::new(OnceLock::new()),
             census: Arc::new(OnceLock::new()),
+            exclusions: Arc::new(OnceLock::new()),
         })
+    }
+
+    /// Policy directories this scan pruned although they hold readable files,
+    /// probed once per build and only when a tool asks.
+    pub(crate) fn scan_exclusions(&self) -> &crate::analyzer::scan_exclusions::ScanExclusions {
+        self.exclusions
+            .get_or_init(|| Analyzer::default().scan_exclusions(&self.root, &self.scan))
     }
 
     /// Age of this in-memory graph: seconds since it was built from disk.
@@ -198,6 +207,22 @@ pub fn git_head(root: &Path) -> Option<String> {
         .filter_map(|line| line.split_once(' '))
         .find(|(_, name)| *name == reference)
         .map(|(hash, _)| hash.trim().to_owned())
+}
+
+/// The one printed form of a repository root: no `\\?\` verbatim prefix and
+/// `/` separators, so every answer names a root the same way and it can be
+/// pasted back as `expected_repository`.
+#[must_use]
+pub fn display_root(root: &Path) -> String {
+    let raw = root.to_string_lossy();
+    if !cfg!(windows) {
+        return raw.into_owned();
+    }
+    let raw = raw.replace('\\', "/");
+    if let Some(share) = raw.strip_prefix("//?/UNC/") {
+        return format!("//{share}");
+    }
+    raw.strip_prefix("//?/").unwrap_or(&raw).to_owned()
 }
 
 /// Connected components over coupling evidence only, largest first.

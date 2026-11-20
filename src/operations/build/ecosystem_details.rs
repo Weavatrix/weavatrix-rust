@@ -261,7 +261,9 @@ pub(super) fn page_member(member: &Member, page: bool, limits: (usize, usize, us
         "dependencies": member.dependencies.iter().take(dependencies).map(|item| dependency_value(item, page)).collect::<Vec<_>>(),
         "dependencies_total": member.dependencies.len(),
         "dependencies_truncated": member.dependencies.len() > dependencies,
-        "internal_dependencies": member.internal_dependencies
+        "internal_dependencies": member.internal_dependencies.iter().take(dependencies).map(|item| dependency_value(item, page)).collect::<Vec<_>>(),
+        "internal_dependencies_total": member.internal_dependencies.len(),
+        "internal_dependencies_truncated": member.internal_dependencies.len() > dependencies
     })
 }
 

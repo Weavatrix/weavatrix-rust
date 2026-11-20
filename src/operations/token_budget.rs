@@ -5,6 +5,7 @@
 //! honest account of what was dropped to fit.
 
 use blazingly_json::{Value, json};
+use std::cell::Cell;
 
 /// Four bytes of serialized JSON per token: a deterministic offline estimate,
 /// deliberately conservative for ASCII-dominated source text.
@@ -117,17 +118,66 @@ pub(crate) fn estimate(value: &Value) -> usize {
     blazingly_json::to_vec(value).map_or(0, |bytes| bytes.len().div_ceil(BYTES_PER_TOKEN))
 }
 
+thread_local! {
+    /// Serialized bytes of what `operations::call` attaches after the
+    /// operation answered (the `repository_context` block), for the call
+    /// running on this thread.
+    static ENVELOPE_BYTES: Cell<usize> = const { Cell::new(0) };
+}
+
+/// States the size of the `repository_context` block attached after the
+/// operation for one budgeted call and restores the previous size when
+/// dropped. Without a `token_budget` the context is not built.
+pub(crate) struct Envelope(usize);
+
+impl Envelope {
+    pub(crate) fn hold(args: &Value, context: impl FnOnce() -> Option<Value>) -> Option<Self> {
+        args.get("token_budget")?;
+        let block = json!({"repository_context": context()?});
+        let bytes = blazingly_json::to_vec(&block).map_or(0, |bytes| bytes.len());
+        Some(Self(ENVELOPE_BYTES.with(|cell| cell.replace(bytes))))
+    }
+}
+
+impl Drop for Envelope {
+    fn drop(&mut self) {
+        ENVELOPE_BYTES.with(|cell| cell.set(self.0));
+    }
+}
+
+/// Bytes an operation's own bookkeeping may still add after the trim, such
+/// as a `truncated` flag turning true or a growing graph age.
+const BOOKKEEPING_SLACK: usize = 32;
+
+/// Tokens kept free for what is added after the trim: the receipt itself at
+/// its widest, the attached `repository_context` block, and the slack.
+fn reserve(budget: usize) -> usize {
+    let widest = json!({"token_budget": {
+        "requested": budget,
+        "estimated_tokens": u32::MAX,
+        "estimator": "serialized bytes / 4",
+        "dropped_items": u32::MAX,
+        "fit": false,
+        "applied": true
+    }});
+    let receipt = blazingly_json::to_vec(&widest).map_or(0, |bytes| bytes.len());
+    let envelope = ENVELOPE_BYTES.with(Cell::get);
+    (receipt + envelope + BOOKKEEPING_SLACK).div_ceil(BYTES_PER_TOKEN)
+}
+
 /// Trims the arrays named by `pointers`, in order, from the tail until the
 /// whole report fits the budget, then records the outcome under
 /// `token_budget`. Without a requested budget the report is returned intact
-/// and unannotated.
+/// and unannotated. The receipt is re-measured on the final answer by
+/// [`finalize`], so `estimated_tokens` and `fit` describe what is sent.
 pub(crate) fn fit(report: &mut Value, budget: Option<usize>, pointers: &[&str]) {
     let Some(budget) = budget else {
         return;
     };
+    let target = budget.saturating_sub(reserve(budget)).max(1);
     let mut dropped = 0usize;
     for pointer in pointers {
-        dropped += fit_array(report, budget, pointer);
+        dropped += fit_array(report, target, pointer);
     }
     let estimated = estimate(report);
     if let Some(object) = report.as_object_mut() {
@@ -142,6 +192,35 @@ pub(crate) fn fit(report: &mut Value, budget: Option<usize>, pointers: &[&str]) 
                 "applied": true
             }),
         );
+    }
+}
+
+/// Re-measures a `token_budget` receipt on the finished answer, after the
+/// envelope fields were attached, so the estimate and `fit` are what the
+/// caller receives rather than what the operation produced before them.
+pub(crate) fn finalize(report: &mut Value) {
+    let Some(budget) = report
+        .pointer("/token_budget/requested")
+        .and_then(Value::as_u64)
+    else {
+        return;
+    };
+    // The receipt's own digits and its fit flag change its size; a few passes
+    // reach the fixed point where the receipt describes itself too.
+    for _ in 0..4 {
+        let estimated = estimate(report) as u64;
+        if report.pointer("/token_budget/estimated_tokens") == Some(&json!(estimated))
+            && report.pointer("/token_budget/fit") == Some(&json!(estimated <= budget))
+        {
+            return;
+        }
+        if let Some(receipt) = report
+            .pointer_mut("/token_budget")
+            .and_then(Value::as_object_mut)
+        {
+            receipt.insert("estimated_tokens".to_owned(), json!(estimated));
+            receipt.insert("fit".to_owned(), json!(estimated <= budget));
+        }
     }
 }
 

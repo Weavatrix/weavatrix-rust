@@ -80,12 +80,13 @@ pub(crate) fn file_facts_have_transport_evidence(facts: &FileFacts) -> bool {
                     || may_contain_transport_marker(&binding.local)
             })
     }) || facts.references.iter().any(|reference| {
+        // A Rust path qualifier (`spans::`) names a module or type, not a
+        // client value; the file's imports already carry that evidence.
         reference.kind == EdgeKind::Calls
             && (is_transport_call_name(&reference.name)
-                || reference
-                    .receiver
-                    .as_deref()
-                    .is_some_and(may_contain_transport_marker))
+                || reference.receiver.as_deref().is_some_and(|receiver| {
+                    !receiver.ends_with("::") && may_contain_transport_marker(receiver)
+                }))
     }) || facts.domains.iter().any(|domain| {
         matches!(
             domain.kind,

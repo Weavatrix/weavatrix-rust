@@ -1,7 +1,6 @@
 //! In-memory repository state and the retargetable Weavatrix engine session.
 
 mod label_match;
-mod parallel;
 mod rebuild;
 mod repository_state;
 mod session;
@@ -18,9 +17,8 @@ use weavatrix_graph::{Graph, NodeIndex};
 use weavatrix_scan::ScanReport;
 
 pub(crate) use label_match::LabelMatch;
-pub use parallel::ParallelEngine;
 pub(crate) use rebuild::{KeptBuild, OpenCut};
-pub use repository_state::git_head;
+pub use repository_state::{display_root, git_head};
 
 impl Weavatrix {
     /// Stores a child graph after `rebuild_graph` on a scoped call.
@@ -54,6 +52,7 @@ pub struct RepositoryState {
     built_at: Instant,
     weak_components: Arc<OnceLock<Vec<Vec<NodeIndex>>>>,
     census: Arc<OnceLock<GraphCensus>>,
+    exclusions: Arc<OnceLock<crate::analyzer::scan_exclusions::ScanExclusions>>,
 }
 
 pub struct Weavatrix {

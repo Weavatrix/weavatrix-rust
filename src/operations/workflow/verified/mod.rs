@@ -3,6 +3,7 @@
 mod checks;
 mod context;
 mod model;
+mod summary;
 mod test_plan;
 mod verdict;
 
@@ -40,6 +41,7 @@ pub(in crate::operations) fn verified_change(
     if !matches!(phase, "plan" | "verify") {
         return Err("phase must be plan or verify".to_owned());
     }
+    let full_sections = summary::requested(args)?;
     let base_ref = optional_str(args, "base_ref")?.unwrap_or("HEAD");
     let impact = super::change::change_impact_unchecked(state, &impact_arguments(args))?;
     let files = impact["changed_files"]
@@ -54,7 +56,8 @@ pub(in crate::operations) fn verified_change(
     let tests = build_test_evidence(&impact, args)?;
     let assessment = assess(phase, &files, &checks, &tests);
 
-    Ok(json!({
+    // The verdict above read the complete checks; only the answer is bounded.
+    let mut report = json!({
         "schemaVersion": "weavatrix.verified-change.v1",
         "status": "COMPLETE",
         "task": task,
@@ -76,5 +79,7 @@ pub(in crate::operations) fn verified_change(
         "limitations": assessment.limitations,
         "source_mutation": "NONE",
         "test_execution": tests.value["execution"].clone()
-    }))
+    });
+    summary::apply(&mut report, &full_sections)?;
+    Ok(report)
 }

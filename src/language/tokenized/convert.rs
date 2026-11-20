@@ -67,40 +67,13 @@ pub(super) fn convert(
         });
     }
 
-    for import in &facts.imports {
-        let bindings = import
-            .bindings
-            .iter()
-            .map(|binding| ImportBindingFact {
-                imported: binding.imported.clone(),
-                local: binding.local.clone(),
-            })
-            .collect();
-        let fact = if import.type_only {
-            ImportFact::type_only(import.specifier.clone(), span(&import.span, path))
-        } else {
-            ImportFact::new(import.specifier.clone(), span(&import.span, path))
-        }
-        .with_bindings(bindings);
-        if import.reexport {
-            converted.reexports.push(fact);
-        } else {
-            converted.imports.push(fact);
-        }
-    }
+    convert_imports(facts, path, &mut converted);
 
+    let go_lines =
+        (parse == weavatrix_parse::Language::Go).then(|| text.lines().collect::<Vec<_>>());
     for reference in &facts.references {
-        let owner = reference.owner.as_ref().and_then(|name| {
-            facts
-                .declarations
-                .iter()
-                .find(|declaration| declaration.name == *name)
-                .map(|declaration| SymbolLocator {
-                    name: declaration.name.clone(),
-                    kind: node_kind(declaration.kind),
-                    span: span(&declaration.span, path),
-                })
-        });
+        let (receiver, qualified) = selector(go_lines.as_deref(), reference);
+        let owner = reference_owner(facts, reference, path);
         domain(
             reference,
             path,
@@ -111,8 +84,8 @@ pub(super) fn convert(
         converted.references.push(ReferenceFact {
             name: reference.name.clone(),
             kind: edge_kind(reference.kind),
-            receiver: reference.receiver.clone(),
-            qualified: reference.receiver.is_some(),
+            receiver,
+            qualified,
             span: span(&reference.span, path),
             owner: owner.clone(),
         });
@@ -145,6 +118,102 @@ pub(super) fn convert(
     }
 
     converted
+}
+
+fn convert_imports(facts: &Facts, path: &str, converted: &mut FileFacts) {
+    for import in &facts.imports {
+        let bindings = import
+            .bindings
+            .iter()
+            .map(|binding| ImportBindingFact {
+                imported: binding.imported.clone(),
+                local: binding.local.clone(),
+            })
+            .collect();
+        let fact = if import.type_only {
+            ImportFact::type_only(import.specifier.clone(), span(&import.span, path))
+        } else {
+            ImportFact::new(import.specifier.clone(), span(&import.span, path))
+        }
+        .with_bindings(bindings);
+        if import.reexport {
+            converted.reexports.push(fact);
+        } else {
+            converted.imports.push(fact);
+        }
+    }
+}
+
+/// The declaration that encloses a reference, as a symbol locator.
+fn reference_owner(
+    facts: &Facts,
+    reference: &weavatrix_parse::Reference,
+    path: &str,
+) -> Option<SymbolLocator> {
+    let name = reference.owner.as_ref()?;
+    facts
+        .declarations
+        .iter()
+        .find(|declaration| declaration.name == *name)
+        .map(|declaration| SymbolLocator {
+            name: declaration.name.clone(),
+            kind: node_kind(declaration.kind),
+            span: span(&declaration.span, path),
+        })
+}
+
+/// The receiver and selector flag of a reference: Go lines decide whether a
+/// name is a member; every other language keeps what the parser recorded.
+fn selector(
+    go_lines: Option<&[&str]>,
+    reference: &weavatrix_parse::Reference,
+) -> (Option<String>, bool) {
+    match go_lines {
+        Some(lines) => go_selector(lines, &reference.span, reference.receiver.as_deref()),
+        None => (reference.receiver.clone(), reference.receiver.is_some()),
+    }
+}
+
+/// The receiver and selector flag of a Go reference, read from the source.
+///
+/// Only a `.` before the name makes it a member. Go has no `::`, so a name
+/// after `key:` or `case int:` is a value (`b: newBudget(x)`), not a member of
+/// the word before the colon. gofmt puts a broken selector's dot at the end of
+/// the previous line (`NewPacket(h).` then `Templates(..)`), which still makes
+/// the name a member, of a receiver the line does not show.
+fn go_selector(
+    lines: &[&str],
+    at: &weavatrix_parse::Span,
+    receiver: Option<&str>,
+) -> (Option<String>, bool) {
+    let row = (at.line.saturating_sub(1) as usize).min(lines.len());
+    let prefix = lines.get(row).map_or_else(String::new, |line| {
+        line.chars()
+            .take(at.column.saturating_sub(1) as usize)
+            .collect()
+    });
+    let before = prefix.trim_end().chars().last().or_else(|| {
+        lines[..row]
+            .iter()
+            .map(|line| go_code(line).trim_end())
+            .rfind(|line| !line.is_empty())
+            .and_then(|line| line.chars().last())
+    });
+    match before {
+        Some('.') => (receiver.map(str::to_owned), true),
+        Some(':') => (None, false),
+        _ => (receiver.map(str::to_owned), receiver.is_some()),
+    }
+}
+
+/// A line without its `//` comment.
+fn go_code(line: &str) -> &str {
+    if line.trim_start().starts_with("//") {
+        return "";
+    }
+    line.find(" //")
+        .or_else(|| line.find("\t//"))
+        .map_or(line, |comment| &line[..comment])
 }
 
 fn generated_protobuf_go(path: &str, text: &str) -> bool {

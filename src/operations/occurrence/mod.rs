@@ -32,10 +32,10 @@ pub(crate) enum InspectSubject {
 }
 
 pub fn go_to_definition(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    if optional_query(args)?.is_none() {
-        if let Some(label) = optional_str(args, "label")? {
-            return definition_by_label(state, label);
-        }
+    if optional_query(args)?.is_none()
+        && let Some(label) = optional_str(args, "label")?
+    {
+        return definition_by_label(state, label);
     }
     let query = required_query(args)?;
     let loaded = scip::load(state, optional_str(args, "scip_path")?)?;

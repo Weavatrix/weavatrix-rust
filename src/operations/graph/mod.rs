@@ -1,7 +1,6 @@
 use crate::engine::RepositoryState;
 use crate::operations::{arg_str, arg_u64, optional_bool};
 use blazingly_json::{Value, json};
-use weavatrix_graph::{NodeIndex, NodeKind};
 
 mod bounds;
 mod coupling;
@@ -12,7 +11,7 @@ mod query;
 mod related;
 mod seeds;
 mod trace;
-mod views;
+pub(super) mod views;
 mod walk;
 
 pub(crate) use coupling::coupling_relations;
@@ -22,7 +21,7 @@ pub use path::path;
 pub use query::{dependents, query};
 pub(crate) use related::pick_related;
 pub(super) use trace::endpoint as trace_endpoint;
-pub use views::{communities, endpoints, module_map};
+pub use views::{communities, endpoints, hubs, module_map};
 pub(super) use walk::traverse;
 
 pub(super) fn counts(state: &RepositoryState) -> Value {
@@ -99,11 +98,10 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     } else {
         "INCOMPLETE"
     };
-    let share = evidence_share(&census.evidence);
     // Static per build, not per repository or per call: opt in rather than pay for it every time.
     // evidence counts edges. CURRENT means this loaded snapshot, not a new walk of the disk.
+    // The root and the scan revision are on repository_context; only revision is repeated here.
     let mut report = json!({
-        "repository": state.snapshot().repository,
         "revision": state.snapshot().revision,
         "nodes": state.graph().node_count(),
         "edges": state.graph().edge_count(),
@@ -112,14 +110,14 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "relations": census.relations,
         "evidence": census.evidence,
         "evidence_unit": "edges",
-        "evidence_share": share,
+        "evidence_share": evidence_share(&census.evidence),
         "freshness": {
             "state": fresh,
             "basis": "loaded_snapshot",
-            "source_revision": state.snapshot().revision,
             "incremental_hashes_reused": state.scan_report().cache.reused_hashes,
             "content_reads": state.scan_report().cache.content_reads
-        }
+        },
+        "scan_exclusions": views::scan_exclusions(state)
     });
     if optional_bool(args, "include_capabilities")?.unwrap_or(false)
         && let Some(object) = report.as_object_mut()
@@ -207,37 +205,7 @@ pub fn neighbors(state: &RepositoryState, args: &Value) -> Result<Value, String>
     }))
 }
 
-pub fn hubs(state: &RepositoryState, args: &Value) -> Value {
-    let top = usize::try_from(arg_u64(args, "top_n").unwrap_or(10)).unwrap_or(10);
-    let mut nodes = state
-        .graph()
-        .nodes()
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| hub_candidate(node))
-        .filter(|(slot, _)| crate::operations::node_is_visible(state, *slot, args))
-        .map(|(slot, node)| {
-            let index = NodeIndex::new(u32::try_from(slot).unwrap_or(u32::MAX));
-            let incoming = state.graph().in_degree(index).unwrap_or(0);
-            let outgoing = state.graph().out_degree(index).unwrap_or(0);
-            let outside = outside_files(state, index, node);
-            (outside, incoming + outgoing, incoming, outgoing, node)
-        })
-        .collect::<Vec<_>>();
-    nodes.sort_unstable_by(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then_with(|| right.1.cmp(&left.1))
-            .then_with(|| left.4.id.cmp(&right.4.id))
-    });
-    json!({
-        "hubs": nodes.into_iter().take(top).map(|(_outside, degree, incoming, outgoing, node)| {
-            json!({"node": compact_node(node), "degree": degree, "incoming": incoming, "outgoing": outgoing})
-        }).collect::<Vec<_>>()
-    })
-}
-
+#[allow(clippy::cast_precision_loss)]
 fn evidence_share(evidence: &std::collections::BTreeMap<String, u64>) -> Value {
     let total = evidence.values().copied().sum::<u64>();
     if total == 0 {
@@ -251,58 +219,6 @@ fn evidence_share(evidence: &std::collections::BTreeMap<String, u64>) -> Value {
         }
     }
     share
-}
-
-const HUB_LABELS: &[&str] = &[
-    "String", "Log", "Error", "int", "any", "Object", "Promise", "Map", "Array", "console",
-    "number", "string", "boolean",
-];
-
-fn hub_candidate(node: &weavatrix_graph::Node) -> bool {
-    if matches!(
-        node.kind,
-        NodeKind::Repository
-            | NodeKind::Package
-            | NodeKind::File
-            | NodeKind::Module
-            | NodeKind::Unknown
-            | NodeKind::Constant
-            | NodeKind::ConfigKey
-    ) {
-        return false;
-    }
-    if HUB_LABELS.contains(&node.label.as_str()) {
-        return false;
-    }
-    let Some(span) = node.span.as_ref() else {
-        return true;
-    };
-    let file = span.file.as_str();
-    !(ends_with_ignore(file, ".css")
-        || ends_with_ignore(file, ".scss")
-        || ends_with_ignore(file, ".less"))
-}
-
-fn ends_with_ignore(path: &str, suffix: &str) -> bool {
-    path.len() >= suffix.len() && path[path.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-}
-
-fn outside_files(state: &RepositoryState, index: NodeIndex, node: &weavatrix_graph::Node) -> usize {
-    let mine = node.span.as_ref().map(|span| span.file.as_str());
-    let mut files = std::collections::BTreeSet::new();
-    for edge in state.graph().incoming_at(index) {
-        let Some(other) = state.graph().node(edge.source.as_str()) else {
-            continue;
-        };
-        let Some(span) = other.span.as_ref() else {
-            continue;
-        };
-        if mine.is_some_and(|file| file == span.file.as_str()) {
-            continue;
-        }
-        files.insert(span.file.as_str());
-    }
-    files.len()
 }
 
 pub(super) fn relation_filter(

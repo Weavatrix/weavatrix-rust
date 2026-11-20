@@ -39,10 +39,10 @@ fn info_plist_application_exposes_bundle_version_and_platform() {
 
 #[test]
 fn framework_plist_is_not_an_app_store_application() {
-    let text = r#"<plist><dict>
+    let text = r"<plist><dict>
 <key>CFBundleIdentifier</key><string>com.example.GrantTapKit</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-</dict></plist>"#;
+</dict></plist>";
     assert!(labels("ios/GrantTapKit/Info.plist", text).is_empty());
 }
 
@@ -62,9 +62,9 @@ fn binary_plist_stays_unexpanded() {
 
 #[test]
 fn export_options_mark_app_store_distribution() {
-    let text = r#"<plist><dict>
+    let text = r"<plist><dict>
 <key>method</key><string>app-store-connect</string>
-</dict></plist>"#;
+</dict></plist>";
     assert_eq!(
         labels("ios/ExportOptions.plist", text),
         ["DISTRIBUTION app-store"]
@@ -73,10 +73,10 @@ fn export_options_mark_app_store_distribution() {
 
 #[test]
 fn entitlements_and_privacy_manifest_are_config() {
-    let text = r#"<plist><dict>
+    let text = r"<plist><dict>
 <key>aps-environment</key><string>production</string>
 <key>com.apple.developer.associated-domains</key><array><string>applinks:example.com</string></array>
-</dict></plist>"#;
+</dict></plist>";
     let names = labels("ios/GrantTap/GrantTap.entitlements", text);
     assert!(
         names.contains(&"ENTITLEMENT aps-environment=production".to_owned()),
