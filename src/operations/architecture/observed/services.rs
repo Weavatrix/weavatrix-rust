@@ -31,7 +31,8 @@ fn review(listed: &Value) -> Result<Value, String> {
 
 fn node(repo: &ServiceRepo) -> Result<Value, String> {
     let engine = crate::Weavatrix::open(&repo.root).map_err(|error| error.to_string())?;
-    let report = super::report(engine.state(), &json!({}))?;
+    // The unabridged detection: a digest would hide the gap rows.
+    let report = super::facts(engine.state(), None)?;
     let detection = &report["architecture_hypotheses"]["detection"];
     let mut value = json!({"name": &repo.name});
     let Some(object) = value.as_object_mut() else {

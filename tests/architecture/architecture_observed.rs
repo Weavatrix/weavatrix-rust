@@ -22,6 +22,51 @@ fn observed_architecture_has_no_style_and_is_not_the_starter() {
 }
 
 #[test]
+fn hypotheses_overview_is_bounded_and_the_rule_table_stays_requestable() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut engine = Weavatrix::open(root).unwrap();
+    let mut ask = |args| tools::call(&mut engine, "architecture_inventory", args).unwrap();
+    let summary = ask(json!({}));
+    let page = ask(json!({"max_results": 4}));
+    let unabridged = ask(json!({"max_results": 4, "response_detail": "full"}));
+    let overview = &summary["architecture_hypotheses"];
+    assert_eq!(overview, &page["architecture_hypotheses"]);
+    assert!(blazingly_json::to_vec(overview).unwrap().len() <= 6_000);
+    let detection = &overview["detection"];
+    for moved in ["closure", "pattern_catalog", "style_rank", "note"] {
+        assert!(detection.get(moved).is_none(), "{moved}: {overview}");
+    }
+    let whole = &unabridged["architecture_hypotheses"]["detection"];
+    let closure = whole["closure"].as_array().unwrap();
+    assert_eq!(
+        whole["pattern_catalog"].as_array().unwrap().len(),
+        closure.len()
+    );
+    assert!(whole["note"].is_string() && whole["style_rank"].is_array());
+    assert_eq!(detection["rule_reference"]["patterns_total"], closure.len());
+    // A digest shortens rows; it never drops a hypothesis, a pattern or a gap.
+    let names = |list: &Value, key: &str| {
+        let rows = list.as_array().unwrap().iter();
+        rows.map(|row| row[key].clone()).collect::<Vec<_>>()
+    };
+    for (list, key) in [("patterns", "name"), ("gaps", "pattern")] {
+        assert_eq!(names(&detection[list], key), names(&whole[list], key));
+    }
+    assert_eq!(detection["architecture"], whole["architecture"]);
+    assert_eq!(detection["health"]["status"], whole["health"]["status"]);
+    assert_eq!(
+        names(&overview["hypotheses"], "status"),
+        names(
+            &unabridged["architecture_hypotheses"]["hypotheses"],
+            "status"
+        )
+    );
+    let inline = overview["evidence"] == "inline";
+    assert!(inline || overview["evidence"] == "digest", "{overview}");
+    assert_eq!(overview["follow_up"].is_string(), !inline, "{overview}");
+}
+
+#[test]
 fn an_import_across_folders_is_a_typed_edge() {
     let fixture = two_modules();
     let mut engine = Weavatrix::open(&fixture.root).unwrap();

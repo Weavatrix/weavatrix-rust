@@ -2,7 +2,8 @@
 //! window of `max_results` rows at the cursor offset and states its total.
 //! Compact rows (the default) keep the ids, counts and one evidence file pair
 //! of each row; `response_detail: "full"` keeps every row as the analysis
-//! produced it, provenance included.
+//! produced it, provenance included. The hypotheses follow the same switch:
+//! the bounded overview on a compact page, the unabridged section otherwise.
 
 mod build;
 mod window;
@@ -27,6 +28,9 @@ pub(super) fn apply(
         drop_entity_keys(report);
         slim_workspaces(report, max);
         brief_runners(report);
+        if let Some(section) = report.get_mut("architecture_hypotheses") {
+            *section = super::overview::of(section);
+        }
         // The same capture as the top-level input_capture, which is kept.
         if let Some(topology) = report
             .pointer_mut("/build_topology")

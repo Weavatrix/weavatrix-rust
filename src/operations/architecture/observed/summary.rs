@@ -26,7 +26,7 @@ pub(super) fn from_full(full: &Value) -> Value {
             "excluded_total": full["input_capture"]["excluded"].as_array().map_or(0, Vec::len)
         },
         "diagnostics": full["diagnostics"],
-        "architecture_hypotheses": full["architecture_hypotheses"],
+        "architecture_hypotheses": super::overview::of(&full["architecture_hypotheses"]),
         "packages_total": full["packages"].as_array().map_or(0, Vec::len),
         "packages": packages,
         "packages_sample_truncated": full["packages"].as_array().map_or(0, Vec::len) > 16,
@@ -50,7 +50,7 @@ pub(super) fn from_full(full: &Value) -> Value {
             "runners": runners,
             "runners_sample_truncated": full["build_topology"]["runners"].as_array().map_or(0, Vec::len) > 8
         },
-        "interpretation": "Architecture styles are evidence-bounded hypotheses, not the declared target contract. detection.architecture is the ranked style name and detection.patterns names each matched design pattern, including a shape when the title differs. detection.gaps names an unfinished pattern and a proved pattern that should replace a weaker one. detection.closure says whether each pattern is proved from structure, only hinted, or only titled. A cross-directory port or an inward directory chain can name that style when the folder title is wrong, and mvc, mvp, mvvm, or cqrs can name it when no ranked style cleared. detection.health summarizes the style, proved patterns, named patterns, and open gaps. Uncontrolled code is counted there and does not by itself raise health. Style smells stay on health.smells. architecture.idiom names a language layout when that language and its folders are present, and it names the style only after ranked styles miss. repositories, one to eight, adds detection.services with nodes, package links, a topology, gaps, and weak spots. Cycle candidates are quotient/union cycles, not proven runtime cycles.",
+        "interpretation": "Architecture styles are evidence-bounded hypotheses, not the declared target contract. detection.architecture is the ranked style, detection.patterns the design patterns whose cues hit, detection.gaps the unfinished or replaceable ones, and detection.health the verdict with its smells. architecture_hypotheses.evidence is inline while the section fits its byte budget and digest (names, statuses, and counts) past it. detection.rule_reference counts the rule table; response_detail=full lists pattern_catalog, closure, and style_rank. repositories, one to eight, adds detection.services. Cycle candidates are quotient/union cycles, not proven runtime cycles.",
         "follow_up": "Use detail=full to inspect all components, paged edges, provenance, and cycle witnesses."
     })
 }
