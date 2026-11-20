@@ -200,7 +200,7 @@ fn production_first_filters_are_applied_by_the_tools_that_advertise_them() {
     );
     assert!(production_report["endpoints"][0]["id"].as_str().is_some());
     assert_eq!(
-        production_report["endpoints_total"].as_u64().unwrap() as usize,
+        usize::try_from(production_report["endpoints_total"].as_u64().unwrap()).unwrap(),
         production.len()
     );
     assert_eq!(production_report["truncated"], json!(false));

@@ -1,4 +1,4 @@
-//! App Store applications: Xcode targets, Info.plist, StoreKit, entitlements,
+//! App Store applications: Xcode targets, Info.plist, `StoreKit`, entitlements,
 //! and a Swift `@main` application entry.
 
 mod facts;
@@ -51,7 +51,7 @@ impl LanguageAdapter for AppStoreAdapter {
         let extension = std::path::Path::new(source.path)
             .extension()
             .and_then(|ext| ext.to_str())
-            .map(|ext| ext.to_ascii_lowercase())
+            .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         Ok(match extension.as_str() {
             "pbxproj" => project::parse(source.path, source.text),

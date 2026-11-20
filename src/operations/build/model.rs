@@ -195,8 +195,7 @@ impl BuildModel {
             .iter()
             .flat_map(|workspace| &workspace.members)
             .find(|member| member.id == id)
-            .map(|member| member.manifest.clone())
-            .unwrap_or_else(|| id.to_owned())
+            .map_or_else(|| id.to_owned(), |member| member.manifest.clone())
     }
 
     pub(crate) fn target_label(&self, id: &str) -> String {

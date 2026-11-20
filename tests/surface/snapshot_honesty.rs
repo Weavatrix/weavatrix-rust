@@ -12,7 +12,10 @@ fn graph_stats_names_edge_evidence_and_the_loaded_snapshot() {
     assert_eq!(stats["freshness"]["basis"], "loaded_snapshot", "{stats}");
     assert_eq!(stats["evidence_unit"], "edges", "{stats}");
     let share = stats["evidence_share"].as_object().expect("share");
-    let sum: f64 = share.values().filter_map(|value| value.as_f64()).sum();
+    let sum: f64 = share
+        .values()
+        .filter_map(blazingly_json::Value::as_f64)
+        .sum();
     assert!(
         stats["edges"].as_u64().unwrap_or(0) == 0 || (sum - 1.0).abs() < 0.02,
         "{stats}"
@@ -59,7 +62,7 @@ fn god_nodes_skip_files_constants_and_stylesheets() {
         let kind = row["node"]["kind"].as_str().unwrap_or("");
         let file = row["node"]["span"]["file"].as_str().unwrap_or("");
         assert_ne!(label, "String", "{row}");
-        assert!(!file.ends_with(".css"), "{row}");
+        assert!(!file.to_ascii_lowercase().ends_with(".css"), "{row}");
         assert!(
             !matches!(
                 kind,

@@ -1,3 +1,4 @@
+#[cfg(feature = "lang-rust")]
 use crate::support::GitFixture;
 use blazingly_json::{Value, json};
 use std::fs;

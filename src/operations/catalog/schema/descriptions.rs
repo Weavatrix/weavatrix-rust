@@ -165,6 +165,12 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "Child directory inside the launch root. The call reads that graph and leaves the process pin unchanged. A relative path is joined to the launch root. An absolute path outside that root is refused"
         })),
+        _ => navigation_field(tool, name),
+    }
+}
+
+fn navigation_field(tool: &str, name: &str) -> Option<Value> {
+    match (tool, name) {
         ("get_dependents", "path") => Some(json!({
             "type": "string",
             "description": "Repository-relative file. Seeds are the nodes in that file. Omit label to start from the file. With an ambiguous label, the file picks the declaration that lives there"

@@ -30,7 +30,7 @@ pub(in crate::operations::workflow) fn bound(
     let max = match explicit {
         Some(max) => usize::try_from(max).unwrap_or(usize::MAX),
         None if full => usize::MAX,
-        None => DEFAULT_SYMBOLS as usize,
+        None => usize::try_from(DEFAULT_SYMBOLS).unwrap_or(usize::MAX),
     };
     let symbols = report
         .get_mut("changed_symbols")

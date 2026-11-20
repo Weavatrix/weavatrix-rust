@@ -86,7 +86,7 @@ pub(super) fn by_phrase(
                 );
             }
         }
-        if super::health::ranks_as_test(&hit.path) {
+        if super::health::paths::ranks_as_test(&hit.path) {
             hit.score = hit.score.saturating_sub(TEST_RANK_PENALTY);
         }
     }

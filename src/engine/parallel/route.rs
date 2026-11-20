@@ -18,7 +18,7 @@ impl ParallelEngine {
             .get("path")
             .and_then(Value::as_str)
             .ok_or("path must be a string")?;
-        *repo = path.to_owned();
+        path.clone_into(repo);
         let pin = self.pin_root();
         if !self.allow_retarget && !same_place(&pin, Path::new(path)) {
             return Err(format!(

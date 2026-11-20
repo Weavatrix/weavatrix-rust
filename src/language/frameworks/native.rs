@@ -103,15 +103,14 @@ fn oatpp(facts: &mut FileFacts, path: &str, text: &str) {
     let mut rest = text;
     while let Some(at) = rest.find("ENDPOINT(") {
         let after = &rest[at + "ENDPOINT(".len()..];
-        if let Some((verb, next)) = quoted_at(after) {
-            if let Some((route, _)) = quoted_at(&after[next..]) {
-                if route.starts_with('/') {
-                    push(
-                        facts,
-                        endpoint(path, text, &route, format!("{verb} {route}")),
-                    );
-                }
-            }
+        if let Some((verb, next)) = quoted_at(after)
+            && let Some((route, _)) = quoted_at(&after[next..])
+            && route.starts_with('/')
+        {
+            push(
+                facts,
+                endpoint(path, text, &route, format!("{verb} {route}")),
+            );
         }
         rest = &rest[at + "ENDPOINT(".len()..];
     }
@@ -132,10 +131,10 @@ fn quoted(text: &str, marker: &str) -> Vec<String> {
     while let Some(at) = rest.find(marker) {
         let after = &rest[at + marker.len()..];
         let end = after.find(';').unwrap_or(after.len()).min(160);
-        if let Some(route) = first_path(&after[..end]) {
-            if !found.contains(&route) {
-                found.push(route);
-            }
+        if let Some(route) = first_path(&after[..end])
+            && !found.contains(&route)
+        {
+            found.push(route);
         }
         rest = &rest[at + marker.len()..];
     }

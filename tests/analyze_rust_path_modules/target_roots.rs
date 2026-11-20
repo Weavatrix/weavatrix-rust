@@ -139,9 +139,9 @@ fn glob_cycles_are_walked_once_per_name() {
         let next = (k + 1) % MODULES;
         let file = format!("src/m{k}.rs");
         let caller = symbol(&snapshot, &file, &format!("f{k}"));
-        let callee = symbol(&snapshot, &format!("src/m{next}.rs"), &format!("f{next}"));
+        let target = symbol(&snapshot, &format!("src/m{next}.rs"), &format!("f{next}"));
         assert_eq!(
-            edges(&snapshot, &EdgeKind::Calls, &caller, &callee).len(),
+            edges(&snapshot, &EdgeKind::Calls, &caller, &target).len(),
             1,
             "f{k} calls f{next} through the prelude glob"
         );

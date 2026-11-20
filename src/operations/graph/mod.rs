@@ -237,6 +237,7 @@ pub fn hubs(state: &RepositoryState, args: &Value) -> Value {
     })
 }
 
+#[allow(clippy::cast_precision_loss)]
 fn evidence_share(evidence: &std::collections::BTreeMap<String, u64>) -> Value {
     let total = evidence.values().copied().sum::<u64>();
     if total == 0 {

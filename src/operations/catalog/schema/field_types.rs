@@ -131,26 +131,24 @@ fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
                 ]
             }
         })),
-        ("architecture_inventory", "repositories") | ("find_duplicates", "repositories") => {
-            Some(json!({
-                "type": "array",
-                "maxItems": 8,
-                "description": "Local repositories. A path string, or an object with path and an optional name. One to eight. Omit it to review only the active repository.",
-                "items": {
-                    "oneOf": [
-                        {"type": "string"},
-                        {
-                            "type": "object",
-                            "required": ["path"],
-                            "properties": {
-                                "path": {"type": "string"},
-                                "name": {"type": "string"}
-                            }
+        ("architecture_inventory" | "find_duplicates", "repositories") => Some(json!({
+            "type": "array",
+            "maxItems": 8,
+            "description": "Local repositories. A path string, or an object with path and an optional name. One to eight. Omit it to review only the active repository.",
+            "items": {
+                "oneOf": [
+                    {"type": "string"},
+                    {
+                        "type": "object",
+                        "required": ["path"],
+                        "properties": {
+                            "path": {"type": "string"},
+                            "name": {"type": "string"}
                         }
-                    ]
-                }
-            }))
-        }
+                    }
+                ]
+            }
+        })),
         _ => None,
     }
 }

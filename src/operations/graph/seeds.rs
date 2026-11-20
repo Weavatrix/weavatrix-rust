@@ -220,7 +220,7 @@ fn file_stem<'a>(label: &'a str, id: &'a str) -> Option<&'a str> {
         id.strip_prefix("file:")?
     };
     let last = path.rsplit(['/', '\\']).next()?;
-    let stem = last.split_once('.').map(|(stem, _)| stem).unwrap_or(last);
+    let stem = last.split_once('.').map_or(last, |(stem, _)| stem);
     (stem.len() >= 2).then_some(stem)
 }
 

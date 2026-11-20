@@ -24,7 +24,7 @@ pub(super) struct Modules<'s, 'a> {
     /// `(module, name, prefer callable)` -> the item `name` names there.
     items: RefCell<HashMap<(String, String, bool), Option<NodeId>>>,
     /// `(module, name)` -> the module `name` names there.
-    modules: RefCell<HashMap<(String, String), Option<String>>>,
+    named: RefCell<HashMap<(String, String), Option<String>>>,
     /// Module -> the repository modules it glob-imports.
     globs: RefCell<HashMap<String, Option<Vec<String>>>>,
 }
@@ -36,7 +36,7 @@ impl<'s, 'a> Modules<'s, 'a> {
             scope,
             rust: imports.rust(),
             items: RefCell::default(),
-            modules: RefCell::default(),
+            named: RefCell::default(),
             globs: RefCell::default(),
         }
     }
@@ -70,7 +70,7 @@ impl<'s, 'a> Modules<'s, 'a> {
         if self.rust.inline(module, name) {
             return Some(module.to_owned());
         }
-        memo(&self.modules, (module.to_owned(), name.to_owned()), || {
+        memo(&self.named, (module.to_owned(), name.to_owned()), || {
             self.rust
                 .uses(module)
                 .iter()

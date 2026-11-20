@@ -13,7 +13,7 @@ pub(super) fn parse(path: &str, text: &str) -> FileFacts {
         });
         return facts;
     };
-    if !value.get("products").is_some() && !value.get("subscriptionGroups").is_some() {
+    if value.get("products").is_none() && value.get("subscriptionGroups").is_none() {
         return FileFacts::default();
     }
     let mut ids = Vec::new();

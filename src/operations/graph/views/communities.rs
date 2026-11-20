@@ -25,12 +25,12 @@ fn community_number(value: &Value) -> Result<u64, String> {
     if let Some(id) = value.as_u64() {
         return Ok(id);
     }
-    if let Some(text) = value.as_str() {
-        if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
-            if let Ok(id) = text.parse::<u64>() {
-                return Ok(id);
-            }
-        }
+    if let Some(text) = value.as_str()
+        && !text.is_empty()
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && let Ok(id) = text.parse::<u64>()
+    {
+        return Ok(id);
     }
     Err("community_id must be a non-negative integer".to_owned())
 }

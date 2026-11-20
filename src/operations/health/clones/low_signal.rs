@@ -88,9 +88,8 @@ fn generated_client_file(
     heads: &mut HashMap<String, bool>,
 ) -> bool {
     *heads.entry(path.to_owned()).or_insert_with(|| {
-        let mut file = match std::fs::File::open(root.join(path)) {
-            Ok(file) => file,
-            Err(_) => return false,
+        let Ok(mut file) = std::fs::File::open(root.join(path)) else {
+            return false;
         };
         let mut buf = [0_u8; 512];
         let read = std::io::Read::read(&mut file, &mut buf).unwrap_or(0);

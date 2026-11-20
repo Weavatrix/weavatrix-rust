@@ -36,10 +36,10 @@ fn entries(text: &str) -> Vec<(String, usize)> {
         let mut base = 0_usize;
         while let Some(at) = rest.find(marker) {
             let absolute = base + at;
-            if let Some(name) = entry_name(&rest[at + marker.len()..]) {
-                if !found.iter().any(|(existing, _)| existing == &name) {
-                    found.push((name, absolute));
-                }
+            if let Some(name) = entry_name(&rest[at + marker.len()..])
+                && !found.iter().any(|(existing, _)| existing == &name)
+            {
+                found.push((name, absolute));
             }
             let next = at + marker.len();
             base += next;

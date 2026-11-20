@@ -61,8 +61,9 @@ fn answer(
         Some(scope) => json!(scope),
         None => Value::Null,
     };
-    let mut report = json!({ "before": before });
+    let mut report = json!({});
     if let Some(object) = report.as_object_mut() {
+        object.insert("before".to_owned(), before);
         object.insert("after".to_owned(), super::counts(weavatrix.state()));
         object.insert("mode".to_owned(), json!(bounds.mode.as_str()));
         object.insert("precision".to_owned(), json!("graph"));
