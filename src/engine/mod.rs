@@ -1,7 +1,6 @@
 //! In-memory repository state and the retargetable Weavatrix engine session.
 
 mod label_match;
-mod parallel;
 mod rebuild;
 mod repository_state;
 mod session;
@@ -18,7 +17,6 @@ use weavatrix_graph::{Graph, NodeIndex};
 use weavatrix_scan::ScanReport;
 
 pub(crate) use label_match::LabelMatch;
-pub use parallel::ParallelEngine;
 pub(crate) use rebuild::{KeptBuild, OpenCut};
 pub use repository_state::{display_root, git_head};
 

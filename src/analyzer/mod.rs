@@ -1,5 +1,7 @@
 //! Repository scan, extraction, resolution, and snapshot orchestration.
 
+#[cfg(test)]
+mod framework_tests;
 mod imports;
 mod mounts;
 mod pipeline;

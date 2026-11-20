@@ -12,11 +12,12 @@ pub mod report;
 pub use operations as tools;
 
 pub use analyzer::{Analyzer, AnalyzerConfig, SourceInput};
-pub use engine::{ParallelEngine, RepositoryState, Weavatrix};
+pub use engine::{RepositoryState, Weavatrix};
 pub use language::Language;
 pub use model::{
     Capability, CapabilityState, Diagnostic, Error, Result, SNAPSHOT_SCHEMA_VERSION, Snapshot,
 };
+pub use operations::parallel::ParallelEngine;
 pub use weavatrix_graph::{
     Confidence, Edge, EdgeKind, EvidenceKind, Graph, GraphBuilder, Node, NodeId, NodeKind,
     Provenance, SourcePosition, SourceSpan,

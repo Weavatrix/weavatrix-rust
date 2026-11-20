@@ -33,9 +33,9 @@ mod health_nested_cargo;
 mod mermaid_flowcharts;
 #[path = "repo/scan/scan_policy.rs"]
 mod scan_policy;
-#[path = "repo/web3_consumers.rs"]
+#[path = "repo/web3/consumers.rs"]
 mod web3_consumers;
-#[path = "repo/web3_integration.rs"]
+#[path = "repo/web3/integration.rs"]
 mod web3_integration;
 #[path = "repo/scan/worktree_line_endings.rs"]
 mod worktree_line_endings;

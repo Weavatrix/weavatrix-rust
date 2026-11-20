@@ -3,7 +3,7 @@
 mod route;
 mod support;
 
-use super::{RepositoryState, Weavatrix};
+use crate::engine::{RepositoryState, Weavatrix};
 use crate::model::{Error, Result as ModelResult};
 use crate::operations;
 use blazingly_json::{Value, json};
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use support::{clip, fresh, lane_loaded, lock, record_json, refresh_lane, sweep, text, utc_stamp};
+use support::{clip, fresh, lane_loaded, lock, record_json, sweep, text, utc_stamp};
 
 const LOG_CAP: usize = 400;
 const LOG_VIEW: usize = 100;
@@ -189,7 +189,7 @@ impl ParallelEngine {
             *reused = true;
             return Ok(inner.state.clone().expect("checked"));
         }
-        let rebuilt = refresh_lane(inner.state.as_mut().expect("checked"))?;
+        let rebuilt = inner.state.as_mut().expect("checked").refresh_lane()?;
         inner.refreshed = Instant::now();
         *reused = !rebuilt;
         Ok(inner.state.clone().expect("checked"))

@@ -7,10 +7,10 @@ use blazingly_json::{Value, json};
 use std::fs;
 
 #[cfg(feature = "search")]
-#[path = "source_excerpt.rs"]
+#[path = "excerpt.rs"]
 mod search_excerpt;
 #[cfg(feature = "search")]
-#[path = "source_index.rs"]
+#[path = "index.rs"]
 mod source_index;
 #[cfg(feature = "search")]
 use search_excerpt::render_search_match;
