@@ -29,7 +29,7 @@ mod health_cycles;
 mod health_nested_cargo;
 #[path = "repo/mermaid_flowcharts.rs"]
 mod mermaid_flowcharts;
-#[path = "repo/web3_consumers.rs"]
+#[path = "repo/web3/consumers.rs"]
 mod web3_consumers;
-#[path = "repo/web3_integration.rs"]
+#[path = "repo/web3/integration.rs"]
 mod web3_integration;

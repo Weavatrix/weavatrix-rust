@@ -1,8 +1,11 @@
 //! Bounded rebuilds. `mode` and `scope` choose which scanned files are parsed.
 
 use super::{RepositoryState, Weavatrix};
+use crate::analyzer::Analyzer;
 use crate::model::Result;
+use crate::model::captured::EvidenceSnapshot;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) struct KeptBuild {
@@ -70,5 +73,23 @@ impl Weavatrix {
             files_scanned,
             files_parsed,
         })
+    }
+}
+
+impl RepositoryState {
+    /// Rescans one shared lane in place. Returns whether the graph was rebuilt.
+    pub(crate) fn refresh_lane(&mut self) -> std::result::Result<bool, String> {
+        let analyzer = Analyzer::default();
+        let scan = analyzer
+            .scan(&self.root, Some(self.scan.as_ref()))
+            .map_err(|error| error.to_string())?;
+        let evidence = EvidenceSnapshot::capture(&self.root, &scan);
+        if scan.revision == self.scan.revision {
+            self.scan = Arc::new(scan);
+            self.evidence = Arc::new(evidence);
+            return Ok(false);
+        }
+        *self = Self::from_scan(&analyzer, &self.root, scan).map_err(|error| error.to_string())?;
+        Ok(true)
     }
 }

@@ -15,6 +15,7 @@ mod history;
 mod memory;
 mod n8n;
 mod occurrence;
+pub(crate) mod parallel;
 mod perf;
 mod semantic;
 #[cfg(feature = "semantic")]

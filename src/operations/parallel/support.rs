@@ -1,8 +1,6 @@
 //! Lane refresh, idle unload, and the request-log clock.
 
 use super::{Lane, Record};
-use crate::analyzer::Analyzer;
-use crate::model::captured::EvidenceSnapshot;
 use blazingly_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -65,22 +63,6 @@ pub(super) fn sweep(lanes: &mut BTreeMap<PathBuf, Arc<Lane>>, launch: &Path) {
     });
 }
 
-pub(super) fn refresh_lane(state: &mut crate::engine::RepositoryState) -> Result<bool, String> {
-    let analyzer = Analyzer::default();
-    let scan = analyzer
-        .scan(&state.root, Some(state.scan.as_ref()))
-        .map_err(|error| error.to_string())?;
-    let evidence = EvidenceSnapshot::capture(&state.root, &scan);
-    if scan.revision == state.scan.revision {
-        state.scan = Arc::new(scan);
-        state.evidence = Arc::new(evidence);
-        return Ok(false);
-    }
-    *state = crate::engine::RepositoryState::from_scan(&analyzer, &state.root, scan)
-        .map_err(|error| error.to_string())?;
-    Ok(true)
-}
-
 pub(super) fn record_json(row: &Record) -> Value {
     json!({
         "agent": row.agent,
@@ -111,9 +93,9 @@ fn civil(days: i64) -> (i64, u32, u32) {
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = u64::try_from(z - era * 146_097).unwrap_or(0);
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
+    let day_of_year = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = i64::try_from(yoe).unwrap_or(0) + era * 400 + i64::from(month <= 2);
     (

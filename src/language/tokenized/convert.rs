@@ -36,21 +36,7 @@ fn keep_declaration(facts: &Facts, path: &str, kind: DeclarationKind, owner: Opt
     true
 }
 
-/// Converts parser facts into the language-neutral graph-builder contract.
-pub(super) fn convert(
-    facts: &Facts,
-    path: &str,
-    text: &str,
-    parse: weavatrix_parse::Language,
-) -> FileFacts {
-    // protoc-gen-go emits one method per field accessor. The `.proto` file is
-    // the contract; these getters would own the method census and the hubs.
-    if parse == weavatrix_parse::Language::Go && generated_protobuf_go(path, text) {
-        return FileFacts::default();
-    }
-    let mut converted = FileFacts::default();
-    let class_route_prefixes = class_route_prefixes(facts);
-
+fn push_symbols(facts: &Facts, path: &str, converted: &mut FileFacts) {
     for declaration in &facts.declarations {
         if !keep_declaration(facts, path, declaration.kind, declaration.owner.as_deref()) {
             continue;
@@ -66,7 +52,9 @@ pub(super) fn convert(
             owner: declaration.owner.clone(),
         });
     }
+}
 
+fn push_imports(facts: &Facts, path: &str, converted: &mut FileFacts) {
     for import in &facts.imports {
         let bindings = import
             .bindings
@@ -88,6 +76,24 @@ pub(super) fn convert(
             converted.imports.push(fact);
         }
     }
+}
+
+/// Converts parser facts into the language-neutral graph-builder contract.
+pub(super) fn convert(
+    facts: &Facts,
+    path: &str,
+    text: &str,
+    parse: weavatrix_parse::Language,
+) -> FileFacts {
+    // protoc-gen-go emits one method per field accessor. The `.proto` file is
+    // the contract; these getters would own the method census and the hubs.
+    if parse == weavatrix_parse::Language::Go && generated_protobuf_go(path, text) {
+        return FileFacts::default();
+    }
+    let mut converted = FileFacts::default();
+    let class_route_prefixes = class_route_prefixes(facts);
+    push_symbols(facts, path, &mut converted);
+    push_imports(facts, path, &mut converted);
 
     for reference in &facts.references {
         let owner = reference.owner.as_ref().and_then(|name| {
