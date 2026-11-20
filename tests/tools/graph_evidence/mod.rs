@@ -2,6 +2,7 @@
 
 mod bounds;
 mod bounds_git;
+mod bounds_inventory;
 mod communities;
 mod paths;
 
