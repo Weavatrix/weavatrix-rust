@@ -15,9 +15,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 use weavatrix_git::{EntryKind, IndexEntry, ObjectId, ObjectKind, Repository};
+use weavatrix_graph::{Graph, NodeKind};
 
 /// Supported-source blobs of `revision`, filtered like a worktree scan.
-pub(in crate::operations::history) fn baseline_blobs(
+fn baseline_blobs(
     analyzer: &Analyzer,
     repository: &Repository,
     revision: ObjectId,
@@ -104,7 +105,7 @@ impl Compare<'_> {
 
 /// Candidate files that are unchanged for Git although their scanned size
 /// differs from the baseline: a CRLF checkout of an LF blob.
-pub(in crate::operations::history) fn line_ending_only(
+fn line_ending_only(
     state: &RepositoryState,
     repository: &Repository,
     baseline: &BTreeMap<String, ObjectId>,
@@ -126,6 +127,38 @@ pub(in crate::operations::history) fn line_ending_only(
         }
     }
     Ok(found)
+}
+
+/// Worktree files Git holds unchanged although their graph nodes differ.
+///
+/// A CRLF checkout of an LF blob is unchanged for Git, but its file node
+/// carries the CRLF size and its declarations CRLF source fingerprints. Only
+/// files whose size moved are checked, and only those that `git diff` would
+/// not report are returned.
+pub(in crate::operations::history) fn resized_line_ending_only(
+    state: &RepositoryState,
+    repository: &Repository,
+    analyzer: &Analyzer,
+    base: ObjectId,
+    baseline: &Graph,
+) -> Result<BTreeSet<String>, String> {
+    let resized = state
+        .graph()
+        .nodes()
+        .iter()
+        .filter(|node| node.kind == NodeKind::File)
+        .filter(|node| {
+            baseline.node(node.id.as_str()).is_some_and(|before| {
+                before.attributes.get("bytes") != node.attributes.get("bytes")
+            })
+        })
+        .map(|node| node.label.clone())
+        .collect::<BTreeSet<_>>();
+    if resized.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let blobs = baseline_blobs(analyzer, repository, base)?;
+    line_ending_only(state, repository, &blobs, &resized)
 }
 
 fn blob(repository: &Repository, id: ObjectId, path: &str) -> Result<Vec<u8>, String> {
