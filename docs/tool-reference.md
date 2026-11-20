@@ -165,8 +165,16 @@ is weak evidence for each of them, and profiler attribution it is not.
   names each design pattern whose rule-table cues hit, including a structure
   cue when the title is different. `detection.gaps` names an unfinished
   pattern and a proved pattern that should replace a weaker one.
-  `detection.closure` says whether each pattern is proved from structure,
-  only hinted, or only titled. A cross-directory port or an inward directory
+  The summary and a compact page carry the same bounded hypotheses overview:
+  `architecture_hypotheses.evidence` is `inline` while that section fits 6000
+  bytes and `digest` past it. A digest keeps every hypothesis and pattern as
+  name and status, every gap as kind and pattern, and health as status,
+  basis, style, and smell names. `detection.rule_reference` counts the rule
+  table by proof. `response_detail: "full"` returns the unabridged section on
+  the first page: observed signals, evidence, smell paths, the notes,
+  `pattern_catalog`, `style_rank`, and `detection.closure`, which says whether
+  each pattern is proved from structure, only hinted, or only titled.
+  A cross-directory port or an inward directory
   chain can name that style when the folder title is wrong, and mvc, mvp,
   mvvm, cqrs, event_sourcing, event_bus, pub_sub, or plugin can name it when
   no ranked style cleared.

@@ -218,28 +218,7 @@ fn detection_names_an_unfinished_port_and_a_structural_impl() {
     assert_eq!(gap["status"], "CANDIDATE", "{report}");
     assert_eq!(detection["health"]["status"], "CANDIDATE", "{report}");
     assert_eq!(detection["health"]["gaps"].as_u64(), Some(1), "{report}");
-    let closure = detection["closure"].as_array().unwrap();
-    assert_eq!(
-        closure
-            .iter()
-            .find(|item| item["name"] == "repository")
-            .unwrap()["proof"],
-        "shape"
-    );
-    assert_eq!(
-        closure
-            .iter()
-            .find(|item| item["name"] == "bridge")
-            .unwrap()["proof"],
-        "title"
-    );
-    assert_eq!(
-        closure
-            .iter()
-            .find(|item| item["name"] == "singleton")
-            .unwrap()["proof"],
-        "hint"
-    );
+    rule_table_rows_stay_requestable(&mut engine, detection);
 
     let fixture = GitFixture::new();
     fixture.write(
@@ -283,4 +262,28 @@ fn detection_names_an_unfinished_port_and_a_structural_impl() {
         detection["health"]["style"], "ports_and_adapters",
         "{report}"
     );
+}
+
+/// The summary counts the rule table; its rows are behind `response_detail`.
+#[cfg(feature = "lang-rust")]
+fn rule_table_rows_stay_requestable(engine: &mut Weavatrix, detection: &blazingly_json::Value) {
+    assert!(detection.get("closure").is_none(), "{detection}");
+    let rows = json!({"response_detail": "full"});
+    let unabridged = operations::call(engine, "architecture_inventory", rows).unwrap();
+    let closure = unabridged["architecture_hypotheses"]["detection"]["closure"]
+        .as_array()
+        .unwrap();
+    let proof = |name: &str| {
+        let row = closure.iter().find(|item| item["name"] == name);
+        row.unwrap()["proof"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(proof("repository"), "shape");
+    assert_eq!(proof("bridge"), "title");
+    assert_eq!(proof("singleton"), "hint");
+    let counted = &detection["rule_reference"];
+    assert_eq!(counted["patterns_total"], closure.len(), "{detection}");
+    for kind in ["shape", "hint", "title"] {
+        let rows = closure.iter().filter(|item| item["proof"] == kind).count();
+        assert_eq!(counted["closure"][kind], rows, "{detection}");
+    }
 }
