@@ -137,7 +137,8 @@ mod tests {
 
 #[cfg(test)]
 mod cross_repo {
-    use crate::{Weavatrix, tools};
+    use crate::engine::Weavatrix;
+    use crate::operations as tools;
     use blazingly_json::{Value, json};
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};

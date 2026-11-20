@@ -47,6 +47,7 @@ fn detection_names_a_language_idiom() {
 }
 
 #[test]
+#[cfg(feature = "clone")]
 fn detection_links_services_across_repositories() {
     let left = GitFixture::new();
     left.write("package.json", "{\"name\":\"api\"}\n");

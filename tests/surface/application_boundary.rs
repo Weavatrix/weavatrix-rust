@@ -31,9 +31,9 @@ fn default_weavatrix_has_no_process_network_or_source_write_path() {
     let delete_markers = ["remove_file(", "remove_dir"];
     let cli = root.join("src").join("main.rs");
     let fetch = root.join("src/operations/history/fetch");
-    let git_launcher = fetch.join("git.rs");
+    let git_launcher = fetch.join("launch.rs");
     let fetch_cache = fetch.join("cache.rs");
-    let search_index = root.join("src/operations/source_index.rs");
+    let search_index = root.join("src/operations/source/index.rs");
     let (mut launchers, mut writers, mut deleters) = (Vec::new(), Vec::new(), Vec::new());
     for path in rust_sources {
         let source = fs::read_to_string(&path).unwrap();

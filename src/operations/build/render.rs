@@ -239,22 +239,24 @@ pub(super) fn cargo_targets(
             .iter()
             .filter_map(|file| file.strip_prefix(&prefix))
         {
-            let name =
-                if let Some(name) = path.strip_suffix(".rs").filter(|name| !name.contains('/')) {
-                    name
-                } else if let Some(name) = path
-                    .strip_suffix("/main.rs")
-                    .filter(|name| !name.contains('/'))
-                {
-                    name
-                } else {
-                    continue;
-                };
-            add_implicit(kind, name, &format!("{directory}/{path}"));
+            if let Some(name) = implicit_target_name(path) {
+                add_implicit(kind, name, &format!("{directory}/{path}"));
+            }
         }
     }
     targets
 }
+
+/// `name.rs` or `name/main.rs` directly under an auto-discovered directory.
+fn implicit_target_name(path: &str) -> Option<&str> {
+    path.strip_suffix(".rs")
+        .filter(|name| !name.contains('/'))
+        .or_else(|| {
+            path.strip_suffix("/main.rs")
+                .filter(|name| !name.contains('/'))
+        })
+}
+
 fn build_target(
     context: (&str, &str),
     kind: &'static str,

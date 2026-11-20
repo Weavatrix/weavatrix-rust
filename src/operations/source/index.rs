@@ -10,7 +10,6 @@ use weavatrix_search::{
     SearchWarning, SearchWarningKind,
 };
 
-#[path = "source_search/roots.rs"]
 mod roots;
 
 /// One resident index per repository for the life of this process.

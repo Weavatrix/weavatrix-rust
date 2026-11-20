@@ -7,14 +7,14 @@
 
 mod accept;
 mod cache;
-mod git;
+mod launch;
 
 use crate::engine::RepositoryState;
 use crate::operations::{arg_str, optional_str, reject_unknown_arguments};
 use accept::{accept_ref, accept_url, identity};
 use blazingly_json::{Value, json};
 use cache::{path_text, plain_path};
-use git::git;
+use launch::git;
 use std::path::Path;
 
 pub fn fetch(state: &RepositoryState, args: &Value) -> Result<Value, String> {
