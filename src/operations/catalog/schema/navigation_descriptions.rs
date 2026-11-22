@@ -6,7 +6,7 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
     match (tool, name) {
         ("get_dependents", "path") => Some(json!({
             "type": "string",
-            "description": "Repository-relative file. Seeds are the nodes in that file. Omit label to start from the file. With an ambiguous label, the file picks the declaration that lives there"
+            "description": "Repository-relative file whose nodes seed the walk; it also picks an ambiguous label's declaration"
         })),
         ("get_dependents", "label") => Some(json!({
             "type": "string",
@@ -14,17 +14,17 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
         })),
         ("go_to_definition", "label") => Some(json!({
             "type": "string",
-            "description": "Symbol label or exact graph id. One match resolves. Several matches return candidates and do not pick. Omit it when path, line, and column are set"
+            "description": "Symbol label or exact graph id; omit it when path, line, and column are set"
         })),
         ("git_history", "path") => Some(json!({
             "type": "string",
-            "description": "Repository-relative file or directory. The commits are those that touch this path. Omit it for repository HEAD history. The default six-month window applies only when path is omitted or months is set"
+            "description": "File or directory whose commits to list. The six-month default window applies only without path or with months"
         })),
         ("find_dead_code", "min_confidence") => Some(json!({
             "type": "integer",
             "minimum": 0,
             "maximum": 100,
-            "description": "Evidence tiers: 25 = whole unreferenced file, 50 = exported symbol nothing reaches, 85 = private symbol nothing references. Bounded static analysis never reaches 100"
+            "description": "Tiers: 25 unreferenced file, 50 unreached export, 85 unreferenced private symbol"
         })),
         ("context_bundle" | "inspect_symbol", "max_references") => Some(json!({
             "type": "integer",
@@ -35,7 +35,7 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
         ("context_bundle", "token_budget") => Some(json!({
             "type": "integer",
             "minimum": 1,
-            "description": "Approximate output ceiling in tokens; relationships and related source trim first and the target symbol's own source is never dropped - a budget below the target itself is an explicit error"
+            "description": "Output ceiling in tokens; never drops the target's own source (a smaller budget is an error)"
         })),
         ("module_map", "depth") => Some(json!({
             "type": "integer",
@@ -46,7 +46,7 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
         ("find_duplicates", "include_strings") => Some(json!({
             "type": "boolean",
             "default": false,
-            "description": "Also compare multi-line string payloads - inline SQL, templates, embedded scripts - which the code pass sees as a single token"
+            "description": "Also compare multi-line strings such as inline SQL, templates, or scripts"
         })),
         ("find_duplicates", "include_declarative") => Some(json!({
             "type": "boolean",
@@ -55,13 +55,13 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
         })),
         ("change_impact" | "select_tests", "target") => Some(json!({
             "type": "string",
-            "description": "Deprecated alias for a single path in files; equivalent to files:[target]. Errors when both are present and disagree"
+            "description": "Deprecated alias of files:[target]; an error when both disagree"
         })),
         ("list_communities" | "get_community", "view") => Some(json!({
             "type": "string",
             "enum": ["subsystems", "connectivity"],
             "default": "subsystems",
-            "description": "subsystems is a derived directory projection that keeps weak bridges and shared utilities from merging modules; connectivity is the previous weak-component view"
+            "description": "subsystems: directory projection where weak bridges and shared utilities do not merge modules; connectivity: weak components"
         })),
         ("shortest_path", "path_kind") => Some(json!({
             "type": "string",
@@ -83,20 +83,20 @@ pub(super) fn occurrence_field(tool: &str, name: &str) -> Option<Value> {
         "line" => Some(json!({
             "type": "integer",
             "minimum": 1,
-            "description": "1-based source line of the occurrence to resolve"
+            "description": "1-based line of the occurrence"
         })),
         "column" => Some(json!({
             "type": "integer",
             "minimum": 1,
-            "description": "1-based source column of the occurrence to resolve"
+            "description": "1-based column of the occurrence"
         })),
         "path" => Some(json!({
             "type": "string",
-            "description": "Repository-relative file containing the occurrence"
+            "description": "Repository-relative file of the occurrence"
         })),
         "scip_path" => Some(json!({
             "type": "string",
-            "description": "Repository-relative SCIP index already on disk; never generated or spawned. Defaults to index.scip or .scip/index.scip when present"
+            "description": "Existing SCIP index, never generated; default index.scip or .scip/index.scip"
         })),
         _ => None,
     }

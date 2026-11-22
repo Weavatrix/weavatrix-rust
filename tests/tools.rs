@@ -24,6 +24,8 @@ mod ci_restrictions;
 mod config_identity;
 #[path = "tools/graph_evidence/mod.rs"]
 mod graph_evidence;
+#[path = "tools/response_envelope/mod.rs"]
+mod response_envelope;
 #[path = "tools/tool_catalog_parity.rs"]
 mod tool_catalog_parity;
 #[path = "tools/tool_contract_architecture.rs"]

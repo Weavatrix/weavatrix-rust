@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `repository_context` is compact by default: `root` and `head` (the first
+  12 hex digits of Git HEAD). `graph_stats`, `list_known_repos`, `open_repo`,
+  `rebuild_graph` and any call with `response_detail` full carry the full
+  block (`root`, `git_head`, `graph_age_seconds`, `scan_revision`), and a
+  revision the answer already prints is not repeated, so `graph_stats` no
+  longer prints its hash twice. `run_audit` and `trace_api_contract` keep
+  `scan_revision`, the value their revision-bound evidence names.
+- `tools/list` for the 66-tool catalog is 40.7% smaller on the wire
+  (155,130 to 92,017 bytes through the 1.17.19 host). The four envelope arguments are one line each in every schema, and
+  `tools::server_instructions()` holds the full explanation for a host to send
+  once in the MCP `initialize` result. Tool and field descriptions no longer
+  repeat what another field's schema states, and an empty `required` list is
+  omitted. Every tool, field, enum and default is unchanged.
+
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
   `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,

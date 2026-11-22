@@ -10,10 +10,10 @@ schemas are authoritative.
 
 ## Graph and orientation
 
-- `graph_stats`: revision, freshness, and graph counts; the root is on
-  `repository_context`. The build's capability matrix is static, so it is
-  returned only with `include_capabilities`; `run_audit` takes the same
-  argument. Every walk
+- `graph_stats`: revision, freshness, and graph counts; the root, Git HEAD
+  and graph age are on `repository_context`. The build's capability matrix
+  is static, so it is returned only with `include_capabilities`; `run_audit`
+  takes the same argument. Every walk
   (graph, refresh, `search_code`, clones, revision blobs) shares one
   directory policy: `.git`, `.hg`, `.svn`, `.venv`, `__pycache__`,
   `node_modules`, `target`, `vendor`, `.worktrees` and `.claude/worktrees`
@@ -309,9 +309,16 @@ release.
 Repository-state operations execute against an identified root and revision;
 results that cross repositories or revisions label those boundaries
 explicitly. Every answer carries `repository_context` with the root printed
-one way (no `\\?\` prefix, `/` separators), Git HEAD, scan revision, and graph
-age; `expected_repository` accepts that root or its bare folder name. Large
-collections expose `total`, `has_more`, and `next_cursor`.
+one way (no `\\?\` prefix, `/` separators) and `head`, the first 12 hex
+digits of Git HEAD. `graph_stats`, `list_known_repos`, `open_repo`,
+`rebuild_graph`, and any call with `response_detail` full carry the full block:
+`root`, `git_head`, `graph_age_seconds`, and `scan_revision`, minus a revision
+the answer already prints. `run_audit` and `trace_api_contract` always carry
+`scan_revision`, the value revision-bound evidence names.
+`expected_repository` accepts that root or its bare folder name. The four
+envelope arguments are one line each in the schemas; `server_instructions()`
+explains them once for the MCP `initialize` result. Large collections expose
+`total`, `has_more`, and `next_cursor`.
 Evidence records carry extractor, evidence class, confidence, and optional
 source span. Ambiguous short symbol names are rejected instead of attached to
 a guessed target.

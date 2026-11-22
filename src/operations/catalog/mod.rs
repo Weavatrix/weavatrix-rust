@@ -1,13 +1,16 @@
-use blazingly_json::{Map, Value, json};
+use blazingly_json::{Value, json};
 use serde::Serialize;
 
 mod definitions;
 mod domain_specs;
+mod envelope;
 mod profile;
 mod prose;
 mod schema;
 mod validation;
 
+pub use envelope::server_instructions;
+pub(crate) use envelope::{attach as attach_repository_context, repository_context};
 pub use profile::ToolProfile;
 pub(crate) use validation::{reject_unknown_arguments, require_valid_output_format};
 
@@ -67,65 +70,33 @@ fn tool(
     description: &'static str,
     required: &[&'static str],
 ) -> ToolDefinition {
-    let mut properties = Map::from_iter([
-        (
-            "output_format".to_owned(),
-            json!({
-                "type": "string",
-                "enum": ["text", "json", "structured"],
-                "default": "json",
-                "description": "Controls MCP representation, not summary length: text returns a JSON-encoded text block; json returns \
-                                structured output and mirrors it into text for clients that \
-                                read only content; structured drops that mirror, which is the \
-                                larger copy, and is safe only where the client reads \
-                                structuredContent"
-            }),
-        ),
-        (
-            "expected_repository".to_owned(),
-            json!({
-                "type": "string",
-                "description": "Path or folder name of the repository this call is about; \
-                                the call fails instead of answering when the active \
-                                repository differs. Every answer also carries a \
-                                repository_context block naming its root, revision and \
-                                graph age."
-            }),
-        ),
-        (
-            "repository".to_owned(),
-            json!({
-                "type": "string",
-                "description": "Child directory inside the launch root. The call reads that graph and leaves the process pin unchanged. A relative path is joined to the launch root. An absolute path outside that root is refused"
-            }),
-        ),
-        (
-            "agent".to_owned(),
-            json!({
-                "type": "string",
-                "description": "Caller name stored on this call in list_known_repos recent_requests. Omitted calls are stored as unset"
-            }),
-        ),
-    ]);
+    let mut properties = envelope::properties();
     for name in schema::optional_fields(tool_name) {
+        // A tool that also lists an envelope argument keeps its one-line
+        // envelope schema; server_instructions() explains it once.
+        if properties.contains_key(*name) {
+            continue;
+        }
         properties.insert((*name).to_owned(), schema::field_schema(tool_name, name));
     }
     for name in required {
         let schema = schema::field_schema(tool_name, name);
         properties.insert((*name).to_owned(), schema);
     }
-    let required = required
-        .iter()
-        .map(|value| json!(value))
-        .collect::<Vec<_>>();
+    let mut input_schema = json!({
+        "type": "object",
+        "additionalProperties": true,
+        "properties": properties
+    });
+    // An absent `required` is the empty list; tools/list repeats it per tool.
+    if !required.is_empty()
+        && let Some(object) = input_schema.as_object_mut()
+    {
+        object.insert("required".to_owned(), json!(required));
+    }
     ToolDefinition {
         name: tool_name,
         description,
-        input_schema: json!({
-            "type": "object",
-            "additionalProperties": true,
-            "properties": properties,
-            "required": required
-        }),
+        input_schema,
     }
 }

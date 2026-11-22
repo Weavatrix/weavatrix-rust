@@ -225,9 +225,10 @@ fn repository_context_prints_one_root_and_a_bare_folder_name_is_accepted() {
         stats["freshness"].get("source_revision").is_none(),
         "{stats}"
     );
-    assert_eq!(
-        stats["revision"],
-        stats["repository_context"]["scan_revision"]
+    assert!(stats["revision"].is_string(), "{stats}");
+    assert!(
+        stats["repository_context"].get("scan_revision").is_none(),
+        "the revision graph_stats prints is not repeated: {stats}"
     );
     // Errors and other answers print the root the same way.
     let refused = tools::call(

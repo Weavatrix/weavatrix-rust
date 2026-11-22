@@ -100,7 +100,7 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     };
     // Static per build, not per repository or per call: opt in rather than pay for it every time.
     // evidence counts edges. CURRENT means this loaded snapshot, not a new walk of the disk.
-    // The root and the scan revision are on repository_context; only revision is repeated here.
+    // The root is on repository_context, which leaves out the scan revision printed here.
     let mut report = json!({
         "revision": state.snapshot().revision,
         "nodes": state.graph().node_count(),

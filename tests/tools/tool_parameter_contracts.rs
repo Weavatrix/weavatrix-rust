@@ -185,14 +185,14 @@ fn every_answer_names_its_repository_and_expected_repository_is_enforced() {
         "every answer names its repository root: {stats}"
     );
     assert!(
-        context["scan_revision"]
+        stats["revision"]
             .as_str()
             .is_some_and(|revision| !revision.is_empty()),
-        "every answer names the scanned revision: {stats}"
+        "graph_stats names the scanned revision once, as revision: {stats}"
     );
     assert!(
         context["graph_age_seconds"].as_u64().is_some(),
-        "every answer states its graph age: {stats}"
+        "graph_stats states its graph age: {stats}"
     );
 
     let folder = fixture
