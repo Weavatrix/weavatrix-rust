@@ -35,11 +35,34 @@ pub(super) fn find_references(state: &RepositoryState, args: &Value) -> Result<V
     rows.sort_by_key(value_span_key);
     rows.dedup_by(|left, right| value_span_key(left) == value_span_key(right));
     rows.retain(|row| reference_row_visible(row, args));
+    let listed = rows
+        .iter()
+        .filter_map(|row| row.get("span").and_then(span_from_value))
+        .map(|span| {
+            format!(
+                "{}:{}",
+                path::normalize(span.file.as_str()),
+                span.start.line
+            )
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    // Evidence the answer already lists, or would hide by path, is no limit.
+    let mut limits = super::limits::SeedLimits::of(state, &[subject.index], true)
+        .with_use_imports(state, subject.index);
+    limits.retain_sites(|site| {
+        !listed.contains(site)
+            && site
+                .rsplit_once(':')
+                .is_none_or(|(file, _)| crate::operations::health::path_is_visible(file, args))
+    });
     let total = rows.len();
     let page = rows.into_iter().skip(offset).take(max).collect::<Vec<_>>();
     let returned = page.len();
-    Ok(json!({
+    // RESOLVED names the symbol; evidence_completeness says whether its
+    // reference list can be missing rows the extractor is known to drop.
+    let mut report = json!({
         "state": "RESOLVED",
+        "evidence_completeness": "COMPLETE",
         "query": subject.query.as_ref().map(query_json),
         "definition": node_json(state.node(subject.index)?),
         "references": page,
@@ -47,7 +70,9 @@ pub(super) fn find_references(state: &RepositoryState, args: &Value) -> Result<V
         "precision": if loaded.is_some() { "parser_plus_graph_plus_scip" } else { "parser_plus_graph" },
         "semantic_precision": "BOUNDED_STATIC",
         "sources": sources(loaded.as_ref())
-    }))
+    });
+    limits.annotate(&mut report, "evidence_completeness", &[]);
+    Ok(report)
 }
 
 pub(super) fn unresolved(query: &Query, loaded: Option<&scip::Loaded>, reason: &str) -> Value {

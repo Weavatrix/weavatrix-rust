@@ -1,7 +1,9 @@
+use super::bounds::{mark_budget_cut, ordered_edges};
 use super::relation_filter;
 use super::seeds::resolve_seeds;
 use super::walk::traverse;
 use crate::engine::{LabelMatch, RepositoryState};
+use crate::operations::occurrence::SeedLimits;
 use crate::operations::{arg_str, arg_u64, optional_bool, optional_str};
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
@@ -52,12 +54,11 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
                 .then(|| json!({"node": super::compact_node(node), "distance": distance}))
         })
         .collect::<Vec<_>>();
-    let edges = walk
-        .edges
+    let budget = crate::operations::token_budget::requested(args)?;
+    let edges = ordered_edges(state, &walk, args, budget.is_some())
         .iter()
         .filter_map(|index| state.graph().edge_at(*index).map(super::compact_edge))
         .collect::<Vec<_>>();
-    let budget = crate::operations::token_budget::requested(args)?;
     let mut bounds = walk.report(state.graph(), include_frontier);
     let mut report = json!({
         "nodes": nodes,
@@ -71,6 +72,14 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
     }
+    let calls = relations
+        .as_ref()
+        .is_none_or(|kinds| kinds.contains("calls"));
+    SeedLimits::of(state, &resolved.seeds, calls).annotate(
+        &mut report,
+        "evidence_completeness",
+        &walk.cuts(),
+    );
     // Bookkeeping and echo go before evidence: the frontier, then the
     // unchosen seed candidates, then edges, and nodes last.
     crate::operations::token_budget::fit(
@@ -81,10 +90,8 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let dropped = report["token_budget"]["dropped_items"]
         .as_u64()
         .unwrap_or(0);
-    if dropped > 0
-        && let Some(value) = report.pointer_mut("/truncated")
-    {
-        *value = json!(true);
+    if dropped > 0 {
+        mark_budget_cut(&mut report);
     }
     Ok(report)
 }
@@ -144,6 +151,14 @@ pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
     }
+    // A label names one symbol, whose known extraction limits apply; a path
+    // seeds every declaration of a file and is bounded by the walk alone.
+    let limits = if optional_str(args, "label")?.is_some_and(|label| !label.trim().is_empty()) {
+        SeedLimits::of(state, &seeds, true)
+    } else {
+        SeedLimits::default()
+    };
+    limits.annotate(&mut report, "evidence_completeness", &walk.cuts());
     Ok(report)
 }
 

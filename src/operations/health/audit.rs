@@ -14,7 +14,7 @@ pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Res
         } else {
             Vec::new()
         };
-    let has_cycles = !all_cycles.is_empty();
+    let cycles_total = all_cycles.len();
     let cycles = all_cycles.into_iter().take(max).collect::<Vec<_>>();
     let mut language_counts = BTreeMap::<String, u64>::new();
     for node in state.graph().nodes() {
@@ -41,22 +41,20 @@ pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Res
     let tests_enabled = optional_bool(args, "include_tests")?.unwrap_or(true)
         && category_matches(category, "tests");
     let test_report = test_evidence::report(state, args, tests_enabled, max)?;
-    let findings = if category_matches(category, "diagnostics") {
-        state
-            .snapshot()
-            .diagnostics
-            .iter()
-            .take(max)
-            .collect::<Vec<_>>()
+    let diagnostics = if category_matches(category, "diagnostics") {
+        state.snapshot().diagnostics.as_slice()
     } else {
-        Vec::new()
+        &[]
     };
+    let findings = diagnostics.iter().take(max).collect::<Vec<_>>();
     let (resolution, thin) = edge_resolution(state);
+    // The verdict reads the full sets: max_findings bounds the rows shown,
+    // never what the audit found.
     let reviewing = [&runtime_report, &dependency_report]
         .iter()
         .any(|report| report["status"] == "REVIEW")
-        || has_cycles
-        || !findings.is_empty()
+        || cycles_total > 0
+        || !diagnostics.is_empty()
         || test_report["status"] == "FAIL"
         || thin;
     let debt = debt::debt(state, args, max, &runtime_report)?;
@@ -65,7 +63,9 @@ pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Res
         "execution": {"status": "COMPLETE"},
         "resolution": resolution,
         "findings": findings,
+        "findings_total": diagnostics.len(),
         "cycles": cycles,
+        "cycles_total": cycles_total,
         "languages": language_counts,
         "dependency_report": dependency_report,
         "runtime_report": runtime_report,
