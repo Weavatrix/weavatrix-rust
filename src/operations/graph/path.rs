@@ -1,5 +1,6 @@
 use super::relation_filter;
 use crate::engine::{LabelMatch, RepositoryState};
+use crate::operations::occurrence::SeedLimits;
 use crate::operations::{ambiguous_label, arg_str, arg_u64, optional_bool, optional_str};
 use blazingly_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +34,8 @@ pub fn path(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let hops = hop_witnesses(state, &search.nodes, direction, relations.as_ref());
     let (path_kind, execution) = classify(&hops);
     let incomplete = search.bounded_hops || search.bounded_work;
-    Ok(json!({
+    let cuts = super::bounds::path_cuts(search.bounded_hops, search.bounded_work);
+    let mut report = json!({
         "found": !search.nodes.is_empty(),
         "bounded_out": incomplete,
         "max_hops": max_hops,
@@ -45,8 +47,13 @@ pub fn path(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "is_execution_chain": execution,
         "execution_status": "OK",
         "evidence_completeness": if incomplete { "INCOMPLETE" } else { "COMPLETE" },
-        "stop_reason": stop_reason(!search.nodes.is_empty(), search.bounded_hops, search.bounded_work)
-    }))
+        "stop_reason": super::bounds::path_stop_reason(!search.nodes.is_empty(), search.bounded_hops, search.bounded_work)
+    });
+    // Missing call edges at either end can hide a path or a shorter one.
+    let calls = relations.is_none_or(|kinds| kinds.contains("calls"));
+    let limits = SeedLimits::of(state, &[source, target], calls);
+    limits.annotate(&mut report, "evidence_completeness", &cuts);
+    Ok(report)
 }
 
 #[rustfmt::skip]
@@ -283,17 +290,5 @@ fn classify(hops: &[Value]) -> (&'static str, bool) {
         (false, true, false) => ("dependency", false),
         (false, false, true) => ("documentation", false),
         _ => ("mixed", false),
-    }
-}
-
-fn stop_reason(found: bool, hops: bool, work: bool) -> &'static str {
-    if found {
-        "COMPLETE"
-    } else if hops {
-        "MAX_HOPS"
-    } else if work {
-        "MAX_EDGES"
-    } else {
-        "COMPLETE"
     }
 }

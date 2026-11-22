@@ -44,7 +44,7 @@ pub(super) fn inventory(state: &RepositoryState, args: &Value) -> Result<Value, 
         "tools": shown_tools.iter().map(|node| view::row(state, node)).collect::<Vec<_>>(),
         "observations": shown_obs.iter().map(|node| view::row(state, node)).collect::<Vec<_>>(),
         "coverage": view::coverage(state, path),
-        "bounds": bounds(state, found, shown, page_cut)
+        "bounds": bounds(state, found, shown, page_cut.then_some("max_results"))
     }))
 }
 
@@ -63,7 +63,7 @@ pub(super) fn trace(state: &RepositoryState, args: &Value) -> Result<Value, Stri
     let node = state.node(index)?;
     let relations = view::owned_domains(state, node.id.as_str());
     let found = relations.len();
-    let cut = found > max_related;
+    let cut = (found > max_related).then_some("max_related");
     Ok(json!({
         "selected": view::selected(node),
         "relations": relations.into_iter().take(max_related).collect::<Vec<_>>(),
@@ -104,6 +104,13 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
     if granted {
         gaps.push("allowed-tools is declared only; no grant was inferred".to_owned());
     }
+    // found and shown count relations, the only list max_related cuts.
+    let found = domains.len();
+    let cut = (found > max_related).then_some("max_related");
+    let mut bounds = bounds(state, found, found.min(max_related), cut);
+    if let Some(object) = bounds.as_object_mut() {
+        object.insert("complete".to_owned(), json!(false));
+    }
     Ok(json!({
         "selected": view::selected(node),
         "task": task,
@@ -111,17 +118,7 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
         "fragments": view::fragments(state, node),
         "gaps": gaps,
         "coverage": view::coverage(state, node.span.as_ref().map(|span| span.file.as_str())),
-        "bounds": {
-            "truncated": false,
-            "found": 1,
-            "shown": 1,
-            "reasons": Vec::<&str>::new(),
-            "revision": state.snapshot().revision,
-            "complete": false,
-            "runtime": false,
-            "executed": false,
-            "authorization": "none"
-        }
+        "bounds": bounds
     }))
 }
 
@@ -129,12 +126,13 @@ fn take<'a>(nodes: &'a [&Node], max: usize) -> Vec<&'a Node> {
     nodes.iter().copied().take(max).collect()
 }
 
-fn bounds(state: &RepositoryState, found: usize, shown: usize, truncated: bool) -> Value {
+/// `cut` names the bound that truncated the answer, if one did.
+fn bounds(state: &RepositoryState, found: usize, shown: usize, cut: Option<&str>) -> Value {
     json!({
-        "truncated": truncated,
+        "truncated": cut.is_some(),
         "found": found,
         "shown": shown,
-        "reasons": if truncated { vec!["max_results"] } else { Vec::<&str>::new() },
+        "reasons": cut.into_iter().collect::<Vec<_>>(),
         "revision": state.snapshot().revision,
         "runtime": false,
         "executed": false,

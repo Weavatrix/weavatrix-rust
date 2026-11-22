@@ -294,7 +294,11 @@ The default full build exposes 66 operations:
 seeds stay exact. Walk answers are witness subgraphs: every returned edge
 has shown endpoints, or the hop is on `frontier`. `change_impact`
 finishing (`status: COMPLETE`) is not the same as a complete blast radius
-(`evidence_completeness`). `context_bundle` keeps caller, callee, contract,
+(`evidence_completeness`). That flag is COMPLETE only when no bound cut the
+answer and no known extraction limit applies to the seed (a Rust method's
+receiver calls, a same-name twin, a call or `use` line the graph does not
+link); otherwise it is INCOMPLETE and `limits` names each cause.
+`context_bundle` keeps caller, callee, contract,
 and test quotas so a large fan-in cannot hide one important callee.
 `search_code` keeps a resident content index for the process: the first
 search builds it, and later searches read it. A `glob` filters that index.
@@ -323,7 +327,7 @@ These are the descriptions the MCP `tools/list` response returns. Every call may
 
 **`change_impact`.** Read-only blast radius. files, or the deprecated target alias, names the files. A named file with no measured diff seeds its symbols as change `file_scope`: a hypothetical scope, and not a git edit. base, `base_ref`, `head_ref`, or diff selects a measured change instead. status stays COMPLETE when the tool ran. Read `evidence_completeness` and `stop_reason`. `stop_reason` `MAX_NODES` means the combined cap omitted nodes. `max_nodes` defaults to 40 and keeps production callers ahead of tests. depth bounds the walk. Impacted nodes are id, label, kind, language, and span. Measured coverage is not read. `ci_protection` is not included. precision, `max_references`, and `timeout_ms` further bound the walk.
 
-**`map_stacktrace`.** Map stack-trace text onto repository files and symbols. text is the raw trace and is required. A frame that names a file in this repository resolves when the line maps onto a node. Frames outside the repository stay unresolved. `max_frames` caps how many frames are parsed. This does not attach a debugger, fetch remote symbols, or execute code.
+**`map_stacktrace`.** Map stack-trace text onto repository files and symbols. text is the raw trace and is required. A frame that names a file in this repository resolves when the line maps onto a node. Frames outside the repository stay unresolved. `max_frames` caps how many frames are mapped; `total_frames` counts them all and a cut is INCOMPLETE. This does not attach a debugger, fetch remote symbols, or execute code.
 
 **`select_tests`.** Select the test files a change most plausibly needs to run. Pass files, the deprecated target alias, or a git range through base, `base_ref`, `head_ref`, or diff. Ranking is static: a changed test file, name overlap, dependents within depth (default 3, maximum 6), and a parent-directory mention when that directory name is at least 5 characters and is not a generic name such as src or tests. An empty tests array means no static match. It does not mean the repository has no tests. `coverage_evidence.present` stays false, and the reason says no measured per-test coverage was consumed. `max_tests` caps the list (default 100, maximum 500). `max_nodes` caps the dependent walk (default 200). This tool does not run tests.
 

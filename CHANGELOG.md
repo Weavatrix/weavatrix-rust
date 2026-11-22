@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Completeness flags no longer overclaim. `get_dependents` (label seed),
+  `find_references`, `shortest_path` and `query_graph` say
+  `evidence_completeness` INCOMPLETE, with a `limits` list naming why, when a
+  bound cut the answer (`max_nodes`, `max_depth`, `max_work`, `max_hops`,
+  `max_edges`, `token_budget`) or a known extraction limit applies to the seed:
+  `receiver_calls_partial` for a Rust method, `same_name_twin` for a same-kind,
+  same-name declaration in the same file, `unlinked_call_sites` when the
+  seed's own file calls it on a line no edge records, and (references only)
+  `unlisted_use_imports` for `use` lines that are not rows. The last two carry
+  their `file:line` evidence. `stop_reason` still says whether a bound stopped
+  the walk. A `query_graph` budget trims edges farthest from the seeds first.
+- `map_stacktrace` counts every frame: `total_frames` is the full count and a
+  `max_frames` cut is INCOMPLETE with `omitted_frames`. `diagram_context` and
+  `agent_context` bounds count the relations `max_related` cut, and
+  `diagram_context` matches bindings over all of them before its cap.
+  `run_audit` takes its verdict and `findings_total` from the full finding set,
+  so `max_findings: 0` no longer turns findings into PASS. `search_code` keeps
+  its first match when `token_budget` is below one match and names the cut in
+  `limits`.
+
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
   `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,

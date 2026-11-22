@@ -7,6 +7,8 @@ use blazingly_json::{Value, json};
 use std::fs;
 
 #[cfg(feature = "search")]
+mod budget;
+#[cfg(feature = "search")]
 #[path = "excerpt.rs"]
 mod search_excerpt;
 #[cfg(feature = "search")]
@@ -121,17 +123,21 @@ pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             "message": warning.message
         })).collect::<Vec<_>>()
     });
+    let first = rendered["matches"].get(0).cloned();
     super::token_budget::fit(&mut rendered, budget, &["/matches"]);
-    if budget.is_some() {
-        let kept = rendered["matches"].as_array().map_or(0, Vec::len);
-        if kept < returned_matches {
-            if let Some(value) = rendered.pointer_mut("/totals/returned_matches") {
-                *value = json!(kept);
-            }
-            if let Some(value) = rendered.pointer_mut("/truncated") {
-                *value = json!(true);
-            }
-        }
+    budget::account(
+        &mut rendered,
+        budget.is_some(),
+        first,
+        (truncated, returned_matches),
+    );
+    if glob.is_some()
+        && truncated
+        && let Some(object) = rendered.as_object_mut()
+    {
+        // With a glob the totals are recounted from the retained matches,
+        // so a cut leaves them a lower bound.
+        object.insert("totals_exact".to_owned(), json!(false));
     }
     Ok(rendered)
 }
