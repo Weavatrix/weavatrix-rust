@@ -14,6 +14,7 @@ mod history;
 #[allow(dead_code)]
 mod memory;
 mod n8n;
+mod node_match;
 mod occurrence;
 pub(crate) mod parallel;
 mod perf;

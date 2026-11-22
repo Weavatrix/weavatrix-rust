@@ -7,13 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_git::Repository;
 use weavatrix_graph::{Edge, Graph, Node};
 
+mod edges;
+mod nodes;
+
 pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let repository = Repository::open(state.root()).map_err(|error| error.to_string())?;
     let base_ref = arg_str(args, "base_ref")?;
     let base = super::resolve_revision(&repository, base_ref)?;
     let analyzer = Analyzer::default();
     let baseline = revision_graph(&analyzer, &repository, state, base)?;
-    // Five arrays share this cap, and a node carries its attributes and span,
+    // Six arrays share this cap, and a node carries its attributes and span,
     // so a hundred each is a six-figure token answer for a ten-commit range.
     // `counts` stays exact, so a smaller sample hides nothing.
     let max = usize::try_from(optional_u64(args, "max_results")?.unwrap_or(25))
@@ -70,10 +73,23 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
             "/edges/removed",
             "/nodes/added",
             "/nodes/removed",
+            "/nodes/moved",
         ],
     );
     Ok(report)
 }
+
+/// Explains `relocations`; the counts above it exclude what it counts.
+const RELOCATION_RULE: &str = "symbol ids encode their start line, so a node only one side \
+     has is first paired by file, kind and id without the position (namesakes by content, then \
+     in order of occurrence; an uneven group stays unpaired). A pair with identical content and \
+     start column is a line shift: counted here, not listed. Any other pair is in nodes.changed \
+     with matched_by line_free_id. The one removed and the one added declaration with the same \
+     kind and declaration-text fingerprint in another file or under another name are in \
+     nodes.moved, or in nodes.changed with matched_by fingerprint when the start column changed \
+     too (text before the name, such as visibility). Edges are compared after renaming paired \
+     endpoints; one that differs only in its provenance line and column is counted in \
+     edges_line_shifted";
 
 /// The structural diff of two graphs. Nodes owned by a file in `unchanged`
 /// are compared without the attributes that carry its byte length or
@@ -86,45 +102,9 @@ fn compare(
     unchanged: &BTreeSet<String>,
     (max, detailed): (usize, bool),
 ) -> Value {
-    let base_nodes = node_map(baseline);
-    let target_nodes = node_map(target);
-    let added_nodes = target_nodes
-        .iter()
-        .filter(|(id, _)| !base_nodes.contains_key(**id))
-        .map(|(_, node)| *node)
-        .collect::<Vec<_>>();
-    let removed_nodes = base_nodes
-        .iter()
-        .filter(|(id, _)| !target_nodes.contains_key(**id))
-        .map(|(_, node)| *node)
-        .collect::<Vec<_>>();
-    let changed_nodes = target_nodes
-        .iter()
-        .filter_map(|(id, node)| {
-            base_nodes
-                .get(id)
-                .filter(|baseline| {
-                    let same_bytes = crate::operations::node_path(node)
-                        .is_some_and(|path| unchanged.contains(path));
-                    if same_bytes {
-                        nodes_differ_ignoring(baseline, node, BYTE_SENSITIVE)
-                    } else {
-                        nodes_differ(baseline, node)
-                    }
-                })
-                .map(|baseline| json!({"before": baseline, "after": node}))
-        })
-        .collect::<Vec<_>>();
-    let base_edges = baseline.edges().iter().collect::<BTreeSet<_>>();
-    let target_edges = target.edges().iter().collect::<BTreeSet<_>>();
-    let added_edges = target_edges
-        .difference(&base_edges)
-        .copied()
-        .collect::<Vec<_>>();
-    let removed_edges = base_edges
-        .difference(&target_edges)
-        .copied()
-        .collect::<Vec<_>>();
+    let nodes = nodes::classify(baseline, target, unchanged);
+    let edge_delta = edges::classify(baseline, target, &nodes.renamed);
+    let (added_edges, removed_edges) = (edge_delta.added, edge_delta.removed);
     let edges = if detailed {
         json!({
             "detail": "edges",
@@ -150,16 +130,23 @@ fn compare(
         "head": head,
         "target_kind": target_kind,
         "counts": {
-            "nodes_added": added_nodes.len(),
-            "nodes_removed": removed_nodes.len(),
-            "nodes_changed": changed_nodes.len(),
+            "nodes_added": nodes.added.len(),
+            "nodes_removed": nodes.removed.len(),
+            "nodes_changed": nodes.changed.len(),
             "edges_added": added_edges.len(),
             "edges_removed": removed_edges.len()
         },
+        "relocations": {
+            "nodes_line_shifted": nodes.line_shifted,
+            "nodes_moved": nodes.moved.len(),
+            "edges_line_shifted": edge_delta.line_shifted,
+            "rule": RELOCATION_RULE
+        },
         "nodes": {
-            "added": added_nodes.into_iter().take(max).collect::<Vec<_>>(),
-            "removed": removed_nodes.into_iter().take(max).collect::<Vec<_>>(),
-            "changed": changed_nodes.into_iter().take(max).collect::<Vec<_>>()
+            "added": nodes.added.into_iter().take(max).collect::<Vec<_>>(),
+            "removed": nodes.removed.into_iter().take(max).collect::<Vec<_>>(),
+            "changed": nodes.changed.into_iter().take(max).collect::<Vec<_>>(),
+            "moved": nodes.moved.into_iter().take(max).collect::<Vec<_>>()
         },
         "edges": edges,
         "completeness": "COMPLETE_FOR_SUPPORTED_LANGUAGES",
@@ -228,14 +215,6 @@ fn owning_file(baseline: &Graph, target: &Graph, id: &str) -> String {
         }
     }
     id.to_owned()
-}
-
-fn node_map(graph: &Graph) -> BTreeMap<&str, &Node> {
-    graph
-        .nodes()
-        .iter()
-        .map(|node| (node.id.as_str(), node))
-        .collect()
 }
 
 /// Immutable Git snapshots carry blob IDs while the scanner carries SHA-256

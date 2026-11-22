@@ -71,6 +71,15 @@ schemas are authoritative.
   summarized with their totals, and `detail: "full"` or `sections` returns
   them as produced.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
+  A symbol id encodes its start line, so `graph_diff`, `change_impact`
+  and `perf_attribution` pair what only one side has by file, kind and the
+  id without its position before calling it removed or added. Identical
+  content and start column is a line shift (`relocations.nodes_line_shifted`,
+  `line_shifted_symbols`, `change: line_shift`), anything else is a
+  modification, and the one declaration with the same text fingerprint in
+  another file or under another name is a move (`nodes.moved`,
+  `moved_symbols`, `change: relocated`). An ambiguous group stays removed
+  and added.
 - `select_tests`: the suites a change most plausibly needs to run - changed
   suites, runner naming conventions in reverse, and suites reached through
   bounded reverse dependencies.

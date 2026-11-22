@@ -1,8 +1,8 @@
 pub(super) use super::kind::ChangeKind;
 use super::texts::{FileTexts, code_only};
-use crate::operations::node_path;
+use crate::operations::{node_match, node_path};
 use blazingly_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{AttributeValue, Graph, Node, NodeKind};
 
 pub(super) struct SymbolChange {
@@ -47,27 +47,7 @@ pub(super) fn diff(
     };
     let before = in_files(baseline, files);
     let after = in_files(candidate, files);
-    let mut paired_after = BTreeSet::new();
-    let mut changes = Vec::new();
-    for node in &before {
-        if node.kind == NodeKind::File {
-            continue;
-        }
-        if let Some(matched) = pair(node, &after, &paired_after) {
-            paired_after.insert(matched.id.as_str());
-            if let Some(kind) = classify(node, matched, texts) {
-                changes.push(record(matched, kind, false, false));
-            }
-        } else {
-            changes.push(record(node, ChangeKind::Removed, true, false));
-        }
-    }
-    for node in &after {
-        if paired_after.contains(node.id.as_str()) || node.kind == NodeKind::File {
-            continue;
-        }
-        changes.push(record(node, ChangeKind::Added, false, false));
-    }
+    let mut changes = measured(&before, &after, texts);
     // Any real symbol diff, including a comment-only edit, is the measured
     // change. File-scope seeds apply only when the caller named the file and
     // the baseline and candidate declare the same symbols.
@@ -105,6 +85,57 @@ pub(super) fn diff(
         }
     }
     (changes, false)
+}
+
+/// Declarations that differ between the two sides of the changed files. Same
+/// id first; what only one side has is paired by line-free identity, so a
+/// declaration that moved is a line shift, not a removal and an addition. An
+/// ambiguous pairing stays removed and added.
+fn measured(before: &[&Node], after: &[&Node], texts: &mut FileTexts) -> Vec<SymbolChange> {
+    let mut changes = Vec::new();
+    let after_ids = after
+        .iter()
+        .map(|node| (node.id.as_str(), *node))
+        .collect::<BTreeMap<_, _>>();
+    let before_ids = before
+        .iter()
+        .map(|node| node.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let mut removed = Vec::new();
+    for node in before.iter().filter(|node| node.kind != NodeKind::File) {
+        match after_ids.get(node.id.as_str()) {
+            Some(matched) => {
+                if let Some(kind) = classify(node, matched, texts) {
+                    changes.push(record(matched, kind, false, false));
+                }
+            }
+            None => removed.push(*node),
+        }
+    }
+    let added = after
+        .iter()
+        .copied()
+        .filter(|node| node.kind != NodeKind::File && !before_ids.contains(node.id.as_str()))
+        .collect::<Vec<_>>();
+    let matching = node_match::pair(&removed, &added);
+    for pair in &matching.pairs {
+        // The only declaration on each side with this exact text, in another
+        // file or under another name: callers must follow it.
+        let kind = match pair.basis {
+            node_match::Basis::Content => Some(ChangeKind::Relocated),
+            node_match::Basis::Location => classify(pair.before, pair.after, texts),
+        };
+        if let Some(kind) = kind {
+            changes.push(record(pair.after, kind, false, false));
+        }
+    }
+    for node in matching.removed {
+        changes.push(record(node, ChangeKind::Removed, true, false));
+    }
+    for node in matching.added {
+        changes.push(record(node, ChangeKind::Added, false, false));
+    }
+    changes
 }
 
 pub(super) fn to_json(item: &SymbolChange) -> Value {
@@ -154,40 +185,6 @@ fn in_files<'a>(graph: &'a Graph, files: &[String]) -> Vec<&'a Node> {
         .collect()
 }
 
-fn pair<'a>(before: &Node, after: &[&'a Node], used: &BTreeSet<&str>) -> Option<&'a Node> {
-    if let Some(hit) = after
-        .iter()
-        .find(|node| node.id == before.id && !used.contains(node.id.as_str()))
-    {
-        return Some(*hit);
-    }
-    unique(after, used, |node| {
-        node.label == before.label
-            && node.kind == before.kind
-            && node_path(node) == node_path(before)
-    })
-    .or_else(|| {
-        let print = fingerprint(before)?;
-        unique(after, used, |node| fingerprint(node) == Some(print))
-    })
-}
-
-fn unique<'a>(
-    after: &[&'a Node],
-    used: &BTreeSet<&str>,
-    test: impl Fn(&Node) -> bool,
-) -> Option<&'a Node> {
-    let hits = after
-        .iter()
-        .copied()
-        .filter(|node| !used.contains(node.id.as_str()) && test(node))
-        .collect::<Vec<_>>();
-    match hits.as_slice() {
-        [only] => Some(*only),
-        _ => None,
-    }
-}
-
 fn classify(before: &Node, after: &Node, texts: &mut FileTexts) -> Option<ChangeKind> {
     if before.label != after.label || before.kind != after.kind {
         return Some(ChangeKind::Signature);
@@ -195,14 +192,23 @@ fn classify(before: &Node, after: &Node, texts: &mut FileTexts) -> Option<Change
     if exported(before) != exported(after) {
         return Some(ChangeKind::Export);
     }
-    match (fingerprint(before), fingerprint(after)) {
-        (Some(left), Some(right)) if left == right => {
-            if node_path(before) != node_path(after) {
-                return Some(ChangeKind::Relocated);
-            }
-            return (before.span != after.span).then_some(ChangeKind::LineShift);
+    // Equal declaration text, or, for a node without one (an owner-scoped
+    // domain node), equal content: the node only moved.
+    let unmoved = match (fingerprint(before), fingerprint(after)) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => node_match::same_content(before, after),
+        _ => false,
+    };
+    if unmoved {
+        if node_path(before) != node_path(after) {
+            return Some(ChangeKind::Relocated);
         }
-        _ => {}
+        // The text before the name changed on the declaration line, such as
+        // `fn f` becoming `pub(super) fn f`: not a pure move.
+        if !node_match::same_column(before, after) {
+            return Some(ChangeKind::Signature);
+        }
+        return (before.span != after.span).then_some(ChangeKind::LineShift);
     }
     if !declaration_changed(before, after) {
         return None;
