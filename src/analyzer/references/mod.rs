@@ -1,11 +1,13 @@
 //! Reference resolution in the scope each language actually gives a name.
 
 mod go;
+mod ids;
 mod rust;
 
 use super::imports::{ImportScopes, ImportedBinding};
 use crate::language::{Language, ReferenceFact};
 use crate::model::Result;
+use ids::{id_file, imported_target, is_kind, single};
 use std::collections::{BTreeSet, HashMap};
 use weavatrix_graph::{Confidence, Edge, EdgeKind, EvidenceKind, GraphBuilder, NodeId, Provenance};
 
@@ -30,6 +32,9 @@ pub(super) struct Scope<'a> {
     /// The declaring type or function of every owned symbol.
     pub owners: &'a HashMap<NodeId, String>,
     pub imports: &'a ImportScopes,
+    /// The first of several `#[cfg]` variants of one item -> all of them.
+    /// Only the first is in the symbol tables, so a name resolves to it.
+    pub variants: &'a HashMap<NodeId, Vec<NodeId>>,
 }
 
 /// Resolves a referenced name in the scope the language actually gives it:
@@ -57,17 +62,34 @@ pub(super) fn resolve(
         if rust::restates_module_call(&item, &resolution, &module_calls) {
             continue;
         }
-        let provenance = Provenance::new(item.extractor, EvidenceKind::Resolved, Confidence::High)?
-            .with_span(item.reference.span)
-            .with_detail(resolution.detail);
-        graph.add_edge(Edge::new(
-            item.source,
-            resolution.target,
-            item.reference.kind,
-            provenance,
-        ))?;
+        let provenance = Provenance::new(
+            item.extractor,
+            EvidenceKind::Resolved,
+            resolution.confidence,
+        )?
+        .with_span(item.reference.span)
+        .with_detail(resolution.detail);
+        for target in variant_targets(scope, &item.source, resolution.target) {
+            graph.add_edge(Edge::new(
+                item.source.clone(),
+                target,
+                item.reference.kind.clone(),
+                provenance.clone(),
+            ))?;
+        }
     }
     Ok(())
+}
+
+/// Every `#[cfg]` variant of the resolved item: whichever one the build
+/// compiles is the one referenced. A variant referring to its own name (a
+/// recursive call) reaches only itself, since only it is compiled.
+fn variant_targets(scope: &Scope<'_>, source: &NodeId, target: NodeId) -> Vec<NodeId> {
+    match scope.variants.get(&target) {
+        Some(variants) if variants.contains(source) => vec![source.clone()],
+        Some(variants) => variants.clone(),
+        None => vec![target],
+    }
 }
 
 struct Resolution {
@@ -75,6 +97,9 @@ struct Resolution {
     detail: &'static str,
     /// Proven through a Rust module path such as `spans::trim_pairs`.
     module_path: bool,
+    /// High unless the binding rests on a name being unique rather than on a
+    /// scope or a declared type.
+    confidence: Confidence,
 }
 
 impl Resolution {
@@ -83,6 +108,7 @@ impl Resolution {
             target,
             detail,
             module_path: false,
+            confidence: Confidence::High,
         }
     }
 }
@@ -254,34 +280,4 @@ fn unique_in_file(
             .iter()
             .any(|kind| is_kind(target, kind))
     }))
-}
-
-/// The one item an iterator yields, if it yields exactly one.
-fn single<'a>(mut items: impl Iterator<Item = &'a NodeId>) -> Option<NodeId> {
-    let only = items.next()?;
-    items.next().is_none().then(|| only.clone())
-}
-
-/// Whether a symbol id (`symbol:{file}#{kind}:{name}@{line}:{column}`) names
-/// a declaration of this kind.
-fn is_kind(id: &NodeId, kind: &str) -> bool {
-    id.as_str()
-        .rsplit_once('#')
-        .and_then(|(_, rest)| rest.strip_prefix(kind))
-        .is_some_and(|rest| rest.starts_with(':'))
-}
-
-/// The repository file a symbol id is declared in.
-fn id_file(id: &NodeId) -> Option<&str> {
-    Some(id.as_str().strip_prefix("symbol:")?.rsplit_once('#')?.0)
-}
-
-/// Whether the target lives in a file the referencing file imports.
-fn imported_target(scope: &Scope<'_>, source: &str, target: &NodeId) -> bool {
-    id_file(target).is_some_and(|file| {
-        scope
-            .imports
-            .files(source)
-            .is_some_and(|files| files.contains(file))
-    })
 }

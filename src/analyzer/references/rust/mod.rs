@@ -8,6 +8,7 @@
 //! (`type Result` for every `Result<T, E>`) is not what the source names.
 
 mod modules;
+mod receivers;
 
 use super::{
     FILE_DETAIL, IMPORT_DETAIL, PendingReference, Resolution, Scope, id_file,
@@ -80,7 +81,7 @@ pub(super) fn resolve(
         return path_resolution(scope, item, name, qualifier);
     }
     if item.reference.qualified {
-        return self_method_resolution(scope, item, name);
+        return receivers::resolve(scope, item, name);
     }
     local(scope, item, name).or_else(|| bare_resolution(scope, item, name))
 }
@@ -210,27 +211,6 @@ fn path_resolution(
         )
     };
     (resolution.target != item.source || calls).then_some(resolution)
-}
-
-/// The one Rust method call whose receiver type is proven by position.
-///
-/// `values.push(item)` names `Vec::push`, not a free `fn push` that happens to
-/// share the name, and this engine does not infer the type of `values`. Inside
-/// an impl block `self` is the type being implemented, so `self.step()` binds
-/// to a method the same file defines and every other receiver stays
-/// unresolved. Only method nodes are eligible: a method call can never name a
-/// free function.
-fn self_method_resolution(
-    scope: &Scope<'_>,
-    item: &PendingReference,
-    name: &str,
-) -> Option<Resolution> {
-    if item.reference.receiver.as_deref() != Some("self") {
-        return None;
-    }
-    let defined = scope.per_file.get(&item.source_path)?.get(name)?;
-    single(defined.iter().filter(|target| is_kind(target, "method")))
-        .map(|target| Resolution::new(target, "resolved as a method on the implementing type"))
 }
 
 /// Path calls proven through a module, keyed by where the call starts.

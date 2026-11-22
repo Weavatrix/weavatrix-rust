@@ -111,11 +111,9 @@ pub struct SymbolFact {
     pub source_fingerprint: Option<String>,
     /// Full parser-owned declaration extent used only to fingerprint content.
     pub source_extent: Option<SourceSpan>,
-    /// The type this symbol was declared inside, when it was.
-    ///
-    /// A class and its methods are joined by their own edge rather than by
-    /// containment alone, because "what does this type do" is a different
-    /// question from "what is in this file".
+    /// The type this symbol was declared inside, when it was. A class and its methods are joined
+    /// by their own edge rather than by containment alone, because "what does this type do" is a
+    /// different question from "what is in this file".
     pub owner: Option<String>,
 }
 
@@ -230,6 +228,8 @@ pub struct FileFacts {
     /// `export ... from 'x'` specifiers: this file forwards another module's
     /// surface, so importers of this file reach that module transitively.
     pub reexports: Vec<ImportFact>,
+    /// Declarations of one item that only exclusive `#[cfg]` attributes separate, in source order.
+    pub variants: Vec<Vec<SymbolLocator>>,
 }
 
 pub trait LanguageAdapter: Send + Sync {

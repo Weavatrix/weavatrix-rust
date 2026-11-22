@@ -1,5 +1,6 @@
 use super::syntax::scoped_use_target;
 use super::*;
+use weavatrix_graph::NodeKind;
 
 #[test]
 fn extracts_declarations_imports_and_owned_calls() {
