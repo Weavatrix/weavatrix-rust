@@ -61,7 +61,7 @@ fn locate(repository: &Repository, args: &Value) -> Result<(weavatrix_git::Objec
     let path = optional_str(args, "path")?;
     match (oid, path) {
         (Some(oid), None) => {
-            let id = repository.resolve(oid).map_err(|error| error.to_string())?;
+            let id = super::resolve_object(repository, oid)?;
             let object = repository.object(id).map_err(|error| error.to_string())?;
             Ok((object, json!({"oid": id.to_string()})))
         }
@@ -76,7 +76,21 @@ fn locate(repository: &Repository, args: &Value) -> Result<(weavatrix_git::Objec
                 .entries
                 .iter()
                 .find(|entry| entry.path == normalized.as_bytes())
-                .ok_or_else(|| format!("{normalized} is not in revision {}", snapshot.commit))?;
+                .ok_or_else(|| {
+                    let directory = format!("{}/", normalized.trim_end_matches('/'));
+                    if snapshot
+                        .entries
+                        .iter()
+                        .any(|entry| entry.path.starts_with(directory.as_bytes()))
+                    {
+                        format!(
+                            "{normalized} is a directory in revision {}, not a file",
+                            snapshot.commit
+                        )
+                    } else {
+                        format!("{normalized} is not in revision {}", snapshot.commit)
+                    }
+                })?;
             let object = repository
                 .object(entry.id)
                 .map_err(|error| error.to_string())?;

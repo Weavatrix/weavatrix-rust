@@ -30,21 +30,29 @@ impl PartialOrd for Pending {
 /// Newest-first history. A missing parent is the shallow boundary. A missing
 /// start commit stays an error. Parents of a commit older than `since` are
 /// left unread, because that ancestor is outside the requested window.
+/// Commits in `hidden`, a range base's ancestry, are neither listed nor
+/// walked through.
 pub(super) fn commits(
     repository: &Repository,
     start: ObjectId,
+    hidden: &HashSet<ObjectId>,
     options: HistoryOptions,
 ) -> Result<Walked, String> {
     let cap = capped(repository, options.max_commits)?;
     let first = repository
         .commit(start)
         .map_err(|error| error.to_string())?;
-    let mut pending = BinaryHeap::from([Pending {
-        time: commit_time(&first),
-        sequence: 0,
-        commit: first,
-    }]);
-    let mut scheduled = HashSet::from([start]);
+    let mut pending = BinaryHeap::new();
+    if !hidden.contains(&start) {
+        pending.push(Pending {
+            time: commit_time(&first),
+            sequence: 0,
+            commit: first,
+        });
+    }
+    // Pre-scheduling the hidden commits keeps `enqueue` from walking them.
+    let mut scheduled = hidden.clone();
+    scheduled.insert(start);
     let mut records = Vec::new();
     let mut sequence = 1_u64;
     let mut boundary = false;
