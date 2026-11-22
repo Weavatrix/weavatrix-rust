@@ -59,6 +59,22 @@
   dropped inside agent worktrees as `suppressed.policy_excluded_pairs`.
 - A truncated `search_code` answer over nested roots keeps the first matches
   by repository path.
+- Every Git-reading tool resolves revisions through one resolver with Git's
+  syntax and precedence: full and abbreviated object ids (an ambiguous prefix
+  is an error that lists every candidate), `origin/main`, `remotes/origin/main`,
+  `origin` (its `HEAD`), tags (annotated tags peel to their commit), `@`,
+  `~N`, `^N`, `^{commit}`-style peels and mixed chains such as `HEAD~2^2~1`.
+  A full id that is not in the object store is refused instead of failing
+  later, so `perf_attribution` skips it. `A..B` is accepted where a tool
+  compares two revisions (`git_history` revision, `graph_diff` base_ref,
+  `change_impact`/`select_tests` base, `cross_repo_git` diff) and refused by
+  name elsewhere; `A...B`, reflog and `REV:PATH` forms are refused.
+  `git_read_blob` says when a path names a directory rather than a file.
+- `git_history` analytics and `cross_repo_git` histories and shared_commits
+  stop at a shallow-clone boundary instead of failing: commits whose parent
+  is missing report `parent_missing`, analytics add `shallow_boundary`, and
+  cross-repo answers set `history_truncated`. A root commit's changed files
+  are its whole tree, as `git log --name-only` lists them.
 
 ## 2.17.17 - 2026-11-13
 

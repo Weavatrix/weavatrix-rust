@@ -9,8 +9,12 @@ use weavatrix_graph::{Edge, Graph, Node};
 
 pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let repository = Repository::open(state.root()).map_err(|error| error.to_string())?;
-    let base_ref = arg_str(args, "base_ref")?;
-    let base = super::resolve_revision(&repository, base_ref)?;
+    let (base_ref, head_ref) = super::base_head(
+        arg_str(args, "base_ref")?,
+        optional_str(args, "head_ref")?,
+        "head_ref",
+    )?;
+    let base = super::resolve_revision(&repository, &base_ref)?;
     let analyzer = Analyzer::default();
     let baseline = revision_graph(&analyzer, &repository, state, base)?;
     // Five arrays share this cap, and a node carries its attributes and span,
@@ -29,7 +33,7 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         }
     };
 
-    let mut report = if let Some(head_ref) = optional_str(args, "head_ref")? {
+    let mut report = if let Some(head_ref) = head_ref.as_deref() {
         let head = super::resolve_revision(&repository, head_ref)?;
         let target = revision_graph(&analyzer, &repository, state, head)?;
         let base_text = base.to_string();

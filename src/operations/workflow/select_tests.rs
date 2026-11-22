@@ -30,6 +30,9 @@ pub(in crate::operations) fn select_tests(
         ],
     )?;
     crate::operations::require_graph_precision(args)?;
+    // A base written `A..B` is base `A` with head_ref `B`.
+    let expanded = crate::operations::history::expand_range_args(args)?;
+    let args = expanded.as_ref().unwrap_or(args);
     let explicit_head = optional_str(args, "head_ref")?;
     let requested = change::explicit_changed_files(args)?;
     let (_, files) = if explicit_head.is_some() {

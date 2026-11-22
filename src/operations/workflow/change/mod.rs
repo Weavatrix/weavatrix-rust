@@ -47,6 +47,9 @@ pub(super) fn change_impact_unchecked(
     args: &Value,
 ) -> Result<Value, String> {
     crate::operations::require_graph_precision(args)?;
+    // A base written `A..B` is base `A` with head_ref `B`.
+    let expanded = crate::operations::history::expand_range_args(args)?;
+    let args = expanded.as_ref().unwrap_or(args);
     let explicit_head = optional_str(args, "head_ref")?;
     let requested = files::explicit_changed_files(args)?;
     let (git, changed) = if explicit_head.is_some() {
