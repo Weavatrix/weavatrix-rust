@@ -15,6 +15,29 @@
   once in the MCP `initialize` result. Tool and field descriptions no longer
   repeat what another field's schema states, and an empty `required` list is
   omitted. Every tool, field, enum and default is unchanged.
+- Snapshot comparisons no longer report a declaration that only moved as
+  removed and added. Symbol ids keep their encoded start line; `graph_diff`,
+  `change_impact` (and the impact inside `verified_change`) and
+  `perf_attribution` first pair what only one side has by file, kind and the
+  id without its position (an owner-scoped `domain:*` id by its owner without
+  the position), namesakes by unique content and then in order of occurrence;
+  an uneven group stays removed and added. A pair is a pure line shift only
+  when its content and start column are equal, so `fn f` becoming
+  `pub(super) fn f` is a change. The one removed and the one added
+  declaration with the same kind and declaration-text fingerprint in another
+  file or under another name is a move.
+- `graph_diff` counts exclude these pairs. A new `relocations` object counts
+  `nodes_line_shifted`, `nodes_moved` and `edges_line_shifted` (an edge equal
+  once its paired endpoints are renamed, apart from its provenance line);
+  `nodes.moved` lists the moves, and each `nodes.changed` row states `change`
+  and `matched_by` (`id`, `line_free_id`, or `fingerprint` for a move whose
+  declaration line also changed). A same-id node whose only difference is
+  its span is a line shift, not a change. `change_impact` reports a moved
+  declaration with the same fingerprint as `relocated`, an owner-scoped
+  domain node that only followed its owner as `line_shift`, and a
+  declaration whose text before the name changed as `signature`.
+  `perf_attribution` steps gain `line_shifted_symbols` and `moved_symbols`;
+  those declarations are not credited with the step delta.
 
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,

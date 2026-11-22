@@ -13,10 +13,11 @@ use weavatrix_graph::Graph;
 
 const MODEL: &str = "each step pairs two measured revisions and lists the declarations that \
      differ between them; a declaration is credited with the step delta divided by the number of \
-     declarations that changed with it. This is co-occurrence between a caller's measurement and \
-     static structural change, not profiler attribution: a step that moved many declarations is \
-     weak evidence for each of them, and a step inside the measured noise floor is evidence for \
-     none.";
+     declarations that changed with it; one that only moved with identical text is counted in \
+     line_shifted_symbols or moved_symbols, not credited. This is co-occurrence between a \
+     caller's measurement and static structural change, not profiler attribution: a step that \
+     changed many declarations is weak evidence for each of them, and a step inside the measured \
+     noise floor is evidence for none.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Direction {
@@ -119,8 +120,7 @@ fn percent_band(args: &Value) -> Result<f64, String> {
 }
 
 /// Resolves every measured revision, recording the ones this repository does
-/// not contain instead of dropping them silently, then keeps the most recent
-/// `max_revisions` points.
+/// not contain, then keeps the most recent `max_revisions` points.
 fn resolve(
     repository: &Repository,
     parsed: &mut series::Series,
@@ -144,9 +144,8 @@ fn resolve(
     points
 }
 
-/// Walks the series in order, holding at most two revision graphs at a time.
-/// Each distinct revision is analyzed once even though it takes part in two
-/// steps.
+/// Walks the series in order, holding at most two revision graphs at a time;
+/// a revision is analyzed once though it takes part in two steps.
 fn walk(
     state: &RepositoryState,
     repository: &Repository,
@@ -220,6 +219,8 @@ fn step(
         "delta_percent": percent.map(round),
         "verdict": verdict,
         "changed_symbols": changed.symbols.len(),
+        "line_shifted_symbols": changed.line_shifted,
+        "moved_symbols": changed.moved,
         "changed_files": changed.files,
         "symbols": changed.symbols.iter().take(settings.top)
             .map(steps::render).collect::<Vec<_>>()
