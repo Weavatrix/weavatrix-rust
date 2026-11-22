@@ -50,9 +50,15 @@ impl Collector<'_> {
         locator
     }
 
+    /// A new symbol owner is a function body: it starts with no locals.
     pub(super) fn with_owner(&mut self, update: OwnerUpdate, visit: impl FnOnce(&mut Self)) {
+        let function = matches!(update, OwnerUpdate::Symbol(_));
         let previous = self.owner.apply(update);
-        visit(self);
+        if function {
+            self.in_function(visit);
+        } else {
+            visit(self);
+        }
         self.owner = previous;
     }
 
@@ -85,13 +91,19 @@ impl Collector<'_> {
     }
 
     /// The call itself, the bare-path arguments it names, and any route it
-    /// registers.
+    /// registers. The call's span starts at the method name, not at the
+    /// receiver, so a chained call is found on the line that names it.
     pub(super) fn collect_method_call(&mut self, node: &syn::ExprMethodCall) {
-        self.add_qualified_call(
-            node.method.to_string(),
-            bare_path_name(&node.receiver),
-            node.span(),
-        );
+        let mut span = source_span(self.path, node.method.span());
+        span.end = source_span(self.path, node.span()).end;
+        self.facts.references.push(ReferenceFact {
+            name: node.method.to_string(),
+            kind: EdgeKind::Calls,
+            receiver: Some(self.locals.receiver(&node.receiver)),
+            qualified: true,
+            span,
+            owner: self.owner.symbol.clone(),
+        });
         for argument in &node.args {
             if let Some(name) = bare_path_name(argument) {
                 self.add_reference(name, EdgeKind::References, false, argument.span());
@@ -130,11 +142,10 @@ impl Collector<'_> {
         }
     }
 
-    /// Records a call whose target is not a bare name of this file: a method
-    /// on the receiver's type, or the tail of a module or type path. It is
-    /// marked qualified and carries the receiver it was written on - a value
-    /// name, or a path ending in `::` - which is what keeps
-    /// `values.push(item)` away from an unrelated `fn push`.
+    /// Records a call whose target is not a bare name of this file: the tail
+    /// of a module or type path, which carries that path ending in `::`, or a
+    /// call through a field or a qualified-self path, which carries none. A
+    /// method call records its receiver instead (`collect_method_call`).
     pub(super) fn add_qualified_call(
         &mut self,
         name: String,

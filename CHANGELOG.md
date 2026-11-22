@@ -91,6 +91,28 @@
   an import of the defining module`, which runtime cycles trust.
 - The Rust module walk remembers each lookup for one reference, so glob
   cycles (`pub use child::*` with `use super::*`) cost one visit per module.
+- Rust method calls through a receiver are calls edges. `self.m()` binds to
+  `m` of the implementing type in any of its impls, in any file
+  (`resolved as a method on the implementing type`). `state.m()` binds to the
+  method of the type a parameter or `let` declares (`state: &RepositoryState`;
+  `resolved through the receiver's declared type`); a shadowing `let`, closure
+  parameter or pattern ends that type. Any other receiver binds only to the
+  one repository method of that name, never for a common standard-library
+  name (`clone`, `len`, `get`, `push`, ...), only when the method's type is in
+  scope of the calling file, and never on what another method returned
+  (`state.graph().node(..)`); those edges say `resolved as the only repository
+  method of this name` with `medium` confidence. A declared type that is not a
+  repository type never falls back to that rule. A method call edge starts at
+  the method name, so `go_to_definition` and `find_references` work at the
+  call column and a chained call is on the line that names it.
+- Calls inside `json!` (keys and values of nested objects and arrays),
+  `assert!`/`assert_eq!`/`assert_ne!` and their `debug_` forms, `panic!`,
+  `unreachable!`, `todo!`, `unimplemented!` and `vec!` are calls edges of the
+  enclosing function. An item declared once per `#[cfg]` variant in one module
+  (`changes` under `feature = "git"` and `not(feature = "git")`) is no longer
+  an ambiguity: a reference to it is an edge to every variant, since the build
+  compiles exactly one of them. A variant calling its own name reaches only
+  itself.
 
 - One directory policy for every repository walk: the graph build and
   refresh, `search_code`, `find_duplicates`, and revision blobs for
