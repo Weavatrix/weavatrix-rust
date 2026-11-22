@@ -1,13 +1,12 @@
 //! The most connected declarations: ranked by how many other files reach them.
 
 use crate::engine::RepositoryState;
-use crate::operations::arg_u64;
 use crate::operations::graph::compact_node;
 use blazingly_json::{Value, json};
 use weavatrix_graph::{NodeIndex, NodeKind};
 
-pub fn hubs(state: &RepositoryState, args: &Value) -> Value {
-    let top = usize::try_from(arg_u64(args, "top_n").unwrap_or(10)).unwrap_or(10);
+pub fn hubs(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    let top = crate::operations::top_n(args, 10)?;
     let mut nodes = state
         .graph()
         .nodes()
@@ -30,11 +29,11 @@ pub fn hubs(state: &RepositoryState, args: &Value) -> Value {
             .then_with(|| right.1.cmp(&left.1))
             .then_with(|| left.4.id.cmp(&right.4.id))
     });
-    json!({
+    Ok(json!({
         "hubs": nodes.into_iter().take(top).map(|(_outside, degree, incoming, outgoing, node)| {
             json!({"node": compact_node(node), "degree": degree, "incoming": incoming, "outgoing": outgoing})
         }).collect::<Vec<_>>()
-    })
+    }))
 }
 
 const HUB_LABELS: &[&str] = &[

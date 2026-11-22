@@ -30,7 +30,6 @@ pub(super) fn health_fields(tool: &str) -> Option<&'static [&'static str]> {
             "include_capabilities",
             "include_tests",
             "base_ref",
-            "changed_files",
             "debt",
             "test_evidence",
             "test_evidence_path",
@@ -77,7 +76,6 @@ pub(super) fn occurrence_fields(tool: &str) -> Option<&'static [&'static str]> {
             "precision",
             "max_references",
             "context_lines",
-            "timeout_ms",
         ]),
         "go_to_definition" => Some(&["label", "path", "line", "column", "scip_path"]),
         "find_references" => Some(&[
@@ -88,6 +86,8 @@ pub(super) fn occurrence_fields(tool: &str) -> Option<&'static [&'static str]> {
             "scip_path",
             "max_results",
             "cursor",
+            "include_tests",
+            "include_classified",
         ]),
         "context_bundle" => Some(&[
             "label",
@@ -98,11 +98,7 @@ pub(super) fn occurrence_fields(tool: &str) -> Option<&'static [&'static str]> {
             "precision",
             "max_references",
             "max_related",
-            "max_reexports",
-            "max_source_files",
             "context_lines",
-            "include_classified",
-            "timeout_ms",
             "token_budget",
             "intent",
         ]),
@@ -121,12 +117,7 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
             "repositories",
         ]),
         "rebuild_graph" => Some(&["mode", "precision", "scope"]),
-        "get_architecture_contract" => Some(&[
-            "action",
-            "candidate_contract",
-            "baseline_mode",
-            "confirm_token",
-        ]),
+        "get_architecture_contract" => Some(&["action", "candidate_contract"]),
         "propose_architecture_exception" => Some(&["expires"]),
         "open_repo" => Some(&["build", "mode", "precision"]),
         "semantic_link" => Some(&[
@@ -139,12 +130,14 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
         ]),
         "n8n_inventory" | "dify_inventory" | "agent_inventory" | "diagram_inventory"
         | "web3_inventory" => Some(&["path", "max_results"]),
-        "n8n_trace" | "dify_trace" | "diagram_trace" | "web3_trace" => {
-            Some(&["depth", "max_nodes", "cursor"])
+        "n8n_trace" | "dify_trace" | "diagram_trace" => {
+            Some(&["depth", "max_nodes", "cursor", "direction"])
         }
-        "n8n_context" | "dify_context" | "agent_context" | "diagram_context" | "web3_context" => {
-            Some(&["task", "max_related"])
+        "web3_trace" => Some(&["depth", "max_nodes", "cursor"]),
+        "n8n_context" | "dify_context" | "agent_context" | "diagram_context" => {
+            Some(&["max_related"])
         }
+        "web3_context" => Some(&["task", "max_related"]),
         "web3_impact" => Some(&[
             "path",
             "baseline",

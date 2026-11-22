@@ -9,12 +9,23 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
     let files = files
         .as_array()
         .ok_or_else(|| "files must be an array of strings".to_owned())?;
+    if files.is_empty() {
+        return Err("files must name at least one repository path".to_owned());
+    }
+    // Each path is bound as the repository spells it. A path that is not in
+    // the worktree would otherwise fall back to the root manifest and read
+    // like a protected file.
     let changed_all = files
         .iter()
         .map(|item| {
-            item.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "files must contain only strings".to_owned())
+            let raw = item
+                .as_str()
+                .ok_or_else(|| "files must contain only strings".to_owned())?;
+            let path = crate::operations::repository_path(state.root(), "file", raw)?;
+            if !state.root().join(&path).exists() {
+                return Err(format!("file {path:?} does not exist in the worktree"));
+            }
+            Ok(path)
         })
         .collect::<Result<Vec<_>, String>>()?;
     let changed_total = changed_all.len();

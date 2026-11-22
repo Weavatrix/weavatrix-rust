@@ -78,6 +78,20 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "default": "compact",
             "description": "compact nodes are id, label, kind, language and span, and edges are source, target, kind, coupling and line; full adds node attributes and edge provenance"
         })),
+        ("god_nodes" | "list_communities" | "module_map", "top_n") => {
+            Some(json!({"type": "integer", "minimum": 1}))
+        }
+        ("build_graph", "max_members") => {
+            Some(json!({"type": "integer", "minimum": 1, "maximum": 2000}))
+        }
+        ("get_neighbors" | "find_references", "max_results") => {
+            Some(json!({"type": "integer", "minimum": 1, "maximum": 500}))
+        }
+        ("semantic_link", "top_k") => Some(json!({
+            "type": "integer",
+            "minimum": 1,
+            "description": "Most results (default 8): 1 to 30 hits for a query, links per vector with vectors"
+        })),
         ("list_known_repos", "max_results") => Some(json!({
             "type": "integer",
             "minimum": 0,

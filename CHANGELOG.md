@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Every tool refuses an argument its input schema does not declare, and the
+  schemas now say `additionalProperties: false`. Arguments that were declared
+  but never read are retired with a reason in the error: `timeout_ms`,
+  `max_references` and `include_container_importers` on the walks,
+  `augment_seeds`, `context_filter` and `include_low_signal` on query_graph,
+  `max_reexports`, `max_source_files` and `include_classified` on
+  context_bundle, `changed_files` on run_audit, `baseline_mode` and
+  `confirm_token` on get_architecture_contract, `test_timeout_ms` on
+  verified_change, and `task` on the n8n, Dify, agent and Mermaid context
+  tools. Arguments that were honoured but undeclared are declared:
+  `include_tests` and `include_classified` on get_neighbors and
+  find_references, `include_tests` on query_graph, god_nodes, list_endpoints
+  and trace_endpoint, and `direction` on the n8n, Dify and Mermaid traces.
+- Out-of-range and unknown values are errors instead of plausible answers: a
+  `relation_filter` name no edge carries, `top_n` 0 (god_nodes,
+  list_communities, module_map), `max_members` outside 1 to 2000, `top_k`
+  outside 1 to 30 for a semantic_link query, an unknown `mode`,
+  `flow_direction`, `intent`, `response_detail`, `selection` or `action`, and
+  a wrongly typed number. Parameters that were accepted and ignored now take
+  effect: query_graph `intent` sets the walk direction and a chosen `mode` is
+  echoed as `traversal`, search_code `before`/`after` return context lines,
+  read_source `after` counts from a label's last line, semantic_link
+  `min_similarity` filters a query's hits, graph_diff `path` limits the diff,
+  and get_architecture_contract previews a `candidate_contract` with the
+  verdict it would produce. prepare_change and ci_protection normalize
+  backslash, `./` and in-root absolute paths; ci_protection refuses an empty
+  list and a path missing from the worktree.
+
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
   `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,

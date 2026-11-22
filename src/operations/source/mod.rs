@@ -1,10 +1,9 @@
 use crate::engine::RepositoryState;
+use crate::operations::occurrence::{InspectSubject, inspect_subject};
 #[cfg(feature = "search")]
-use crate::operations::arg_bool;
-use crate::operations::occurrence::{InspectSubject, inspect_subject, repo_relative_file};
-use crate::operations::{arg_str, arg_u64, optional_u64};
+use crate::operations::{arg_str, optional_bool};
+use crate::operations::{optional_str, optional_u64};
 use blazingly_json::{Value, json};
-use std::fs;
 
 #[cfg(feature = "search")]
 #[path = "excerpt.rs"]
@@ -15,84 +14,28 @@ mod source_index;
 #[cfg(feature = "search")]
 use search_excerpt::render_search_match;
 
-pub fn read_source(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let (relative, anchor) = if let Ok(label) = arg_str(args, "label") {
-        let index = state.resolve_node(label)?;
-        let node = state.node(index)?;
-        let span = node
-            .span
-            .as_ref()
-            .ok_or_else(|| format!("node has no source span: {}", node.id))?;
-        (
-            span.file.clone(),
-            Some((u64::from(span.start.line), u64::from(span.end.line))),
-        )
-    } else {
-        (arg_str(args, "path")?.to_owned(), None)
-    };
-    let root = state.root();
-    let path = repo_relative_file(root, &relative)?;
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let requested_start = arg_u64(args, "start_line").ok();
-    let start = requested_start
-        .or_else(|| anchor.map(|(start, _)| start))
-        .unwrap_or(1);
-    let before = arg_u64(args, "before").unwrap_or(3);
-    let after = arg_u64(args, "after").unwrap_or(40);
-    let first = start.saturating_sub(before).max(1);
-    let contextual_last = start.saturating_add(after);
-    let last = if requested_start.is_none() {
-        anchor.map_or(contextual_last, |(_, end)| contextual_last.max(end))
-    } else {
-        contextual_last
-    };
-    let lines = text
-        .lines()
-        .enumerate()
-        .filter_map(|(offset, line)| {
-            let number = u64::try_from(offset).ok()?.saturating_add(1);
-            (number >= first && number <= last).then(|| json!({"line": number, "text": line}))
-        })
-        .collect::<Vec<_>>();
-    let budget = super::token_budget::requested(args)?;
-    let mut report = json!({
-        "path": relative.replace('\\', "/"),
-        "start_line": first,
-        "end_line": lines.last().and_then(|line| line["line"].as_u64()).unwrap_or(0),
-        "lines": lines
-    });
-    super::token_budget::fit(&mut report, budget, &["/lines"]);
-    if budget.is_some() {
-        let end = report["lines"]
-            .as_array()
-            .and_then(|lines| lines.last())
-            .and_then(|line| line["line"].as_u64())
-            .unwrap_or(0);
-        if let Some(object) = report.as_object_mut() {
-            object.insert("end_line".to_owned(), json!(end));
-        }
-    }
-    Ok(report)
-}
+mod read;
+
+use read::node_excerpt;
+pub use read::read_source;
 
 #[cfg(feature = "search")]
 pub fn search(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     use weavatrix_search::{SearchOptions, SearchQuery};
 
-    let query = if arg_bool(args, "is_regex").unwrap_or(false) {
+    let query = if optional_bool(args, "is_regex")?.unwrap_or(false) {
         SearchQuery::regex(arg_str(args, "query")?)
     } else {
         SearchQuery::literal(arg_str(args, "query")?)
     };
-    let max = usize::try_from(arg_u64(args, "max_results").unwrap_or(40)).unwrap_or(40);
+    let max = usize::try_from(optional_u64(args, "max_results")?.unwrap_or(40)).unwrap_or(40);
+    let context = |key: &str| -> Result<usize, String> {
+        Ok(usize::try_from(optional_u64(args, key)?.unwrap_or(0)).unwrap_or(usize::MAX))
+    };
     let options = SearchOptions::default()
-        .with_context(
-            usize::try_from(arg_u64(args, "before").unwrap_or(0)).unwrap_or(0),
-            usize::try_from(arg_u64(args, "after").unwrap_or(0)).unwrap_or(0),
-        )
+        .with_context(context("before")?, context("after")?)
         .with_max_results(max);
-    let glob = arg_str(args, "glob").ok();
+    let glob = optional_str(args, "glob")?;
     let budget = super::token_budget::requested(args)?;
     let report = source_index::execute(state, query, &options, glob)?;
     let total_matching_lines = report.matching_lines;
@@ -142,6 +85,7 @@ pub fn search(_state: &RepositoryState, _args: &Value) -> Result<Value, String> 
 }
 
 pub fn inspect(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    crate::operations::require_graph_precision(args)?;
     let index = match inspect_subject(state, args)? {
         InspectSubject::Unresolved(report) => return Ok(report),
         InspectSubject::Node(index) => index,
@@ -156,19 +100,11 @@ pub fn inspect(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         |max| json!({"label": node.id.as_str(), "max_results": max}),
     );
     let relationships = super::graph::neighbors(state, &neighbor_args)?;
+    let context_lines = optional_u64(args, "context_lines")?.unwrap_or(8);
     let source = node
         .span
         .as_ref()
-        .map(|_| {
-            read_source(
-                state,
-                &json!({
-                    "label": node.id.as_str(),
-                    "before": arg_u64(args, "context_lines").unwrap_or(8),
-                    "after": arg_u64(args, "context_lines").unwrap_or(8)
-                }),
-            )
-        })
+        .map(|_| node_excerpt(state, node.id.as_str(), context_lines, context_lines))
         .transpose()?;
     Ok(json!({
         "state": "RESOLVED",
@@ -189,7 +125,8 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             "bounded": true
         }));
     }
-    let related = usize::try_from(arg_u64(args, "max_related").unwrap_or(10)).unwrap_or(10);
+    let related =
+        usize::try_from(optional_u64(args, "max_related")?.unwrap_or(10)).unwrap_or(usize::MAX);
     let id = inspection
         .pointer("/node/id")
         .and_then(Value::as_str)
@@ -201,7 +138,14 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     {
         object.insert("node".to_owned(), super::graph::compact_node(node));
     }
-    let intent = args.get("intent").and_then(Value::as_str);
+    let intent = optional_str(args, "intent")?;
+    if let Some(other) = intent
+        .filter(|value| !matches!(*value, "callers" | "callees" | "imports" | "types" | "why"))
+    {
+        return Err(format!(
+            "intent must be callers, callees, imports, types, or why, not {other:?}"
+        ));
+    }
     let mut sources = Vec::new();
     let mut categories = Vec::new();
     for pick in super::graph::pick_related(state, index, &id, related, intent) {
@@ -209,10 +153,7 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             continue;
         };
         if node.span.is_some()
-            && let Ok(source) = read_source(
-                state,
-                &json!({"label": node.id.as_str(), "before": 2, "after": 4}),
-            )
+            && let Ok(source) = node_excerpt(state, node.id.as_str(), 2, 4)
         {
             sources.push(source);
             categories.push(json!({

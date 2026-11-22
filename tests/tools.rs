@@ -18,6 +18,8 @@ mod support;
 #[path = "tool_fixture/mod.rs"]
 mod tool_fixture;
 
+#[path = "tools/argument_contracts/mod.rs"]
+mod argument_contracts;
 #[path = "tools/ci_restrictions/mod.rs"]
 mod ci_restrictions;
 #[path = "tools/config_identity.rs"]

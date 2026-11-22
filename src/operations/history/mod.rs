@@ -19,6 +19,8 @@ mod analytics;
 #[cfg(feature = "git")]
 mod blob;
 #[cfg(feature = "git")]
+mod churn;
+#[cfg(feature = "git")]
 mod cross_repo;
 #[cfg(feature = "git")]
 pub(in crate::operations) mod diff;

@@ -15,13 +15,17 @@ pub(super) fn by_phrase(
     state: &RepositoryState,
     query: &str,
     args: &Value,
+    min_similarity: Option<f64>,
 ) -> Result<Value, String> {
     let tokens = tokenize(query);
     if tokens.is_empty() {
         return Err("query must contain at least one letter or digit".to_owned());
     }
-    let requested = usize::try_from(optional_u64(args, "top_k")?.unwrap_or(8)).unwrap_or(8);
-    let top = requested.clamp(1, 30);
+    let top = match optional_u64(args, "top_k")? {
+        None => 8,
+        Some(value @ 1..=30) => usize::try_from(value).unwrap_or(30),
+        Some(_) => return Err("top_k must be between 1 and 30 for a query".to_owned()),
+    };
     let mut hits = Vec::new();
     for node in state.graph().nodes() {
         if !searchable(&node.kind) {
@@ -98,6 +102,7 @@ pub(super) fn by_phrase(
             .then_with(|| left.label.cmp(&right.label))
             .then_with(|| left.line.cmp(&right.line))
     });
+    hits.retain(|hit| min_similarity.is_none_or(|floor| unit_score(hit.score) >= floor));
     Ok(phrase_report(query, top, hits))
 }
 

@@ -1,6 +1,6 @@
-use super::super::{compact_node, neighbors};
+use super::super::compact_node;
 use crate::engine::RepositoryState;
-use crate::operations::{arg_bool, arg_str, optional_u64};
+use crate::operations::{arg_str, optional_u64};
 use blazingly_json::{Value, json};
 use weavatrix_graph::NodeKind;
 
@@ -19,14 +19,6 @@ pub fn endpoints(state: &RepositoryState, args: &Value) -> Result<Value, String>
         .map(|(_, node)| node)
         .collect::<Vec<_>>();
     endpoints.sort_unstable_by(|left, right| left.label.cmp(&right.label));
-    if let Some(path) = path
-        && arg_bool(args, "trace").unwrap_or(false)
-    {
-        let endpoint = endpoints
-            .first()
-            .ok_or_else(|| format!("endpoint not found: {path}"))?;
-        return neighbors(state, &json!({"label": endpoint.id.as_str()}));
-    }
     let total = endpoints.len();
     let max = optional_u64(args, "max_results")?.unwrap_or(DEFAULT_PAGE);
     if max == 0 || max > 500 {

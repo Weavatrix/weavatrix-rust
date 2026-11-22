@@ -2,7 +2,7 @@ use super::relation_filter;
 use super::seeds::resolve_seeds;
 use super::walk::traverse;
 use crate::engine::{LabelMatch, RepositoryState};
-use crate::operations::{arg_str, arg_u64, optional_bool, optional_str};
+use crate::operations::{optional_bool, optional_str, optional_u64};
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
 use weavatrix_graph::{Direction, Node, NodeIndex, NodeKind};
@@ -14,7 +14,7 @@ const QUESTION_NODES: u64 = 30;
 
 pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let resolved = resolve_seeds(state, args)?;
-    let depth = usize::try_from(arg_u64(args, "depth").unwrap_or(3)).unwrap_or(3);
+    let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(3)).unwrap_or(usize::MAX);
     let default_nodes = if resolved.tokens.is_empty() {
         SEEDED_NODES
     } else {
@@ -22,18 +22,34 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     };
     // Seeds are what the caller named or the question resolved; they never
     // spend the cap on the nodes the walk reaches from them.
-    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(default_nodes))
+    let max_nodes = usize::try_from(optional_u64(args, "max_nodes")?.unwrap_or(default_nodes))
         .unwrap_or(usize::MAX)
         .saturating_add(resolved.seeds.len());
     let include_frontier = optional_bool(args, "include_frontier")?.unwrap_or(false);
-    let direction = match arg_str(args, "flow_direction") {
-        Ok("forward") => Direction::Outgoing,
-        Ok("backward") => Direction::Incoming,
-        Ok(_) => Direction::Both,
-        Err(_) => resolved.direction.unwrap_or(Direction::Both),
+    // An explicit intent outranks the one a question implies; an explicit
+    // flow_direction outranks both.
+    let intent = match optional_str(args, "intent")? {
+        Some(intent) => Some((intent, intent_direction(intent)?)),
+        None => resolved.intent.zip(resolved.direction),
     };
-    let dfs = arg_str(args, "mode").unwrap_or("bfs") == "dfs";
-    let relations = relation_filter(args)?;
+    let direction = match optional_str(args, "flow_direction")? {
+        Some("forward") => Direction::Outgoing,
+        Some("backward") => Direction::Incoming,
+        Some("both") => Direction::Both,
+        Some(other) => {
+            return Err(format!(
+                "flow_direction must be forward, backward, or both, not {other:?}"
+            ));
+        }
+        None => intent.map_or(Direction::Both, |(_, direction)| direction),
+    };
+    let traversal = optional_str(args, "mode")?;
+    let dfs = match traversal {
+        None | Some("bfs") => false,
+        Some("dfs") => true,
+        Some(other) => return Err(format!("mode must be bfs or dfs, not {other:?}")),
+    };
+    let relations = relation_filter(state, args)?;
     let walk = traverse(
         state,
         resolved.seeds.clone(),
@@ -65,11 +81,16 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "truncated": !walk.evidence_complete(),
         "resolved_seeds": seed_summaries(state, &resolved.seeds),
         "alternatives": seed_summaries(state, &resolved.alternatives),
-        "intent": resolved.intent,
+        "intent": intent.map(|(name, _)| name),
         "tokens": resolved.tokens
     });
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
+        // `mode` on the answer is the witness kind; the walk order is echoed
+        // apart from it when the caller chose one.
+        if let Some(traversal) = traversal {
+            object.insert("traversal".to_owned(), json!(traversal));
+        }
     }
     // Bookkeeping and echo go before evidence: the frontier, then the
     // unchosen seed candidates, then edges, and nodes last.
@@ -89,11 +110,22 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     Ok(report)
 }
 
+/// The walk direction an explicit `intent` selects.
+fn intent_direction(intent: &str) -> Result<Direction, String> {
+    match intent {
+        "callers" => Ok(Direction::Incoming),
+        "callees" | "imports" => Ok(Direction::Outgoing),
+        other => Err(format!(
+            "intent must be callers, callees, or imports for query_graph, not {other:?}"
+        )),
+    }
+}
+
 pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     crate::operations::require_graph_precision(args)?;
     let seeds = dependent_seeds(state, args)?;
-    let depth = usize::try_from(arg_u64(args, "depth").unwrap_or(3)).unwrap_or(3);
-    let max = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(40)).unwrap_or(40);
+    let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(3)).unwrap_or(usize::MAX);
+    let max = usize::try_from(optional_u64(args, "max_nodes")?.unwrap_or(40)).unwrap_or(usize::MAX);
     let include_frontier = optional_bool(args, "include_frontier")?.unwrap_or(false);
     let include_seeds = optional_bool(args, "include_seeds")?.unwrap_or(false);
     // Every declaration of a path seed is a seed; none of them spends max_nodes.

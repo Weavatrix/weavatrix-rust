@@ -28,12 +28,15 @@ fn offline_audit_exposes_no_vulnerability_or_malware_surface() {
         .expect("run_audit stays available for offline repository health");
     assert_no_security_surface(&definition.input_schema);
 
-    let report = tools::call(
+    // A legacy security argument is refused by name, never silently applied.
+    let error = tools::call(
         &mut engine,
         "run_audit",
         json!({"max_findings": 20, "include_malware_scan": true}),
     )
-    .expect("legacy security arguments must not re-enable an offline scanner");
+    .expect_err("legacy security arguments must not re-enable an offline scanner");
+    assert!(error.contains("include_malware_scan"), "{error}");
+    let report = tools::call(&mut engine, "run_audit", json!({"max_findings": 20})).unwrap();
     assert_no_security_surface(&report);
 }
 

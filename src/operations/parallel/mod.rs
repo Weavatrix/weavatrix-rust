@@ -105,6 +105,8 @@ impl ParallelEngine {
         reused: &mut bool,
     ) -> Result<Value, String> {
         if name == "list_known_repos" {
+            // This lane answers without operations::call, so it checks names here.
+            operations::catalog::reject_undeclared_arguments(name, args)?;
             *repo = self.log_label(&self.pin_root());
             return self.known_report(args, reused);
         }

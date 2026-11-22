@@ -1,3 +1,4 @@
+use super::churn::{Scope, file_pairs};
 use super::revision::revision_graph;
 use crate::analyzer::Analyzer;
 use crate::engine::RepositoryState;
@@ -29,18 +30,21 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         }
     };
 
+    // path keeps the nodes whose file is under it and the edges that touch one.
+    let scope;
     let mut report = if let Some(head_ref) = optional_str(args, "head_ref")? {
         let head = super::resolve_revision(&repository, head_ref)?;
         let target = revision_graph(&analyzer, &repository, state, head)?;
         let base_text = base.to_string();
         let head_text = head.to_string();
+        scope = Scope::parse(args, state.root(), [&baseline, &target])?;
         compare(
             (&baseline, &target),
             &base_text,
             &head_text,
             "immutable_git_revision",
             &BTreeSet::new(),
-            (max, detailed),
+            (max, detailed, scope.as_ref()),
         )
     } else {
         let base_text = base.to_string();
@@ -51,15 +55,19 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
             base,
             &baseline,
         )?;
+        scope = Scope::parse(args, state.root(), [&baseline, state.graph()])?;
         compare(
             (&baseline, state.graph()),
             &base_text,
             "WORKTREE",
             "analyzed_worktree",
             &unchanged,
-            (max, detailed),
+            (max, detailed, scope.as_ref()),
         )
     };
+    if let (Some(scope), Some(object)) = (&scope, report.as_object_mut()) {
+        object.insert("path".to_owned(), json!(scope.as_str()));
+    }
     crate::operations::token_budget::fit(
         &mut report,
         budget,
@@ -84,10 +92,10 @@ fn compare(
     head: &str,
     target_kind: &str,
     unchanged: &BTreeSet<String>,
-    (max, detailed): (usize, bool),
+    (max, detailed, scope): (usize, bool, Option<&Scope>),
 ) -> Value {
-    let base_nodes = node_map(baseline);
-    let target_nodes = node_map(target);
+    let base_nodes = node_map(baseline, scope);
+    let target_nodes = node_map(target, scope);
     let added_nodes = target_nodes
         .iter()
         .filter(|(id, _)| !base_nodes.contains_key(**id))
@@ -117,13 +125,16 @@ fn compare(
         .collect::<Vec<_>>();
     let base_edges = baseline.edges().iter().collect::<BTreeSet<_>>();
     let target_edges = target.edges().iter().collect::<BTreeSet<_>>();
+    let kept = |edge: &&Edge| scope.is_none_or(|scope| scope.holds_edge(baseline, target, edge));
     let added_edges = target_edges
         .difference(&base_edges)
         .copied()
+        .filter(kept)
         .collect::<Vec<_>>();
     let removed_edges = base_edges
         .difference(&target_edges)
         .copied()
+        .filter(kept)
         .collect::<Vec<_>>();
     let edges = if detailed {
         json!({
@@ -168,72 +179,14 @@ fn compare(
     })
 }
 
-/// Edge churn rolled up to the files the endpoints live in.
-///
-/// A moved symbol re-creates every edge it owns, so the raw delta is dominated
-/// by churn that says nothing a caller can act on. The file pair does: it is
-/// the coupling that appeared or disappeared between two revisions.
-fn file_pairs(
-    baseline: &Graph,
-    target: &Graph,
-    added: &[&Edge],
-    removed: &[&Edge],
-    max: usize,
-) -> Vec<Value> {
-    let mut pairs = BTreeMap::<(String, String, String), (usize, usize)>::new();
-    for (edges, added_side) in [(added, true), (removed, false)] {
-        for edge in edges {
-            let key = (
-                owning_file(baseline, target, edge.source.as_str()),
-                owning_file(baseline, target, edge.target.as_str()),
-                edge.kind.as_str().to_owned(),
-            );
-            let counts = pairs.entry(key).or_insert((0, 0));
-            if added_side {
-                counts.0 += 1;
-            } else {
-                counts.1 += 1;
-            }
-        }
-    }
-    let mut rolled = pairs.into_iter().collect::<Vec<_>>();
-    rolled.sort_by(|left, right| {
-        (right.1.0 + right.1.1)
-            .cmp(&(left.1.0 + left.1.1))
-            .then_with(|| left.0.cmp(&right.0))
-    });
-    rolled
-        .into_iter()
-        .take(max)
-        .map(|((from, to, relation), (added, removed))| {
-            json!({
-                "from": from,
-                "to": to,
-                "relation": relation,
-                "added": added,
-                "removed": removed
-            })
-        })
-        .collect()
-}
-
-/// The file a node's evidence comes from, in whichever revision still has it.
-fn owning_file(baseline: &Graph, target: &Graph, id: &str) -> String {
-    for graph in [target, baseline] {
-        if let Some(node) = graph.node(id) {
-            if let Some(path) = crate::operations::node_path(node) {
-                return path.to_owned();
-            }
-            return node.label.clone();
-        }
-    }
-    id.to_owned()
-}
-
-fn node_map(graph: &Graph) -> BTreeMap<&str, &Node> {
+fn node_map<'graph>(
+    graph: &'graph Graph,
+    scope: Option<&Scope>,
+) -> BTreeMap<&'graph str, &'graph Node> {
     graph
         .nodes()
         .iter()
+        .filter(|node| scope.is_none_or(|scope| scope.holds_node(node)))
         .map(|node| (node.id.as_str(), node))
         .collect()
 }

@@ -1,5 +1,5 @@
 use crate::engine::RepositoryState;
-use crate::operations::{arg_str, arg_u64, optional_bool};
+use crate::operations::{arg_str, optional_bool, optional_u64};
 use blazingly_json::{Value, json};
 
 mod bounds;
@@ -142,13 +142,14 @@ pub fn get_node(state: &RepositoryState, args: &Value) -> Result<Value, String> 
 
 pub fn neighbors(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let index = state.resolve_node(arg_str(args, "label")?)?;
-    let filter = relation_filter(args)?;
+    let filter = relation_filter(state, args)?;
     let offset = page_offset(args)?;
-    let max_results = usize::try_from(arg_u64(args, "max_results").unwrap_or(50)).unwrap_or(50);
+    let max_results =
+        usize::try_from(optional_u64(args, "max_results")?.unwrap_or(50)).unwrap_or(usize::MAX);
     if max_results == 0 || max_results > 500 {
         return Err("max_results must be between 1 and 500".to_owned());
     }
-    let full = arg_str(args, "response_detail").unwrap_or("compact") == "full";
+    let full = full_detail(args)?;
     let mut items = Vec::with_capacity(max_results);
     let mut total = 0_usize;
     for (direction, edges) in [
@@ -221,24 +222,51 @@ fn evidence_share(evidence: &std::collections::BTreeMap<String, u64>) -> Value {
     share
 }
 
+/// The relations a caller kept. A name no edge of this graph carries can only
+/// filter everything out, so it is an error that lists the relations present
+/// rather than an empty page that reads like "no neighbors".
 pub(super) fn relation_filter(
+    state: &RepositoryState,
     args: &Value,
 ) -> Result<Option<std::collections::BTreeSet<String>>, String> {
     const EXPECTED: &str = "relation_filter must be a relation name or a non-empty array of them";
     let Some(value) = args.get("relation_filter") else {
         return Ok(None);
     };
-    if let Some(value) = value.as_str() {
-        return Ok(Some(std::collections::BTreeSet::from([value.to_owned()])));
-    }
-    let items = value.as_array().ok_or_else(|| EXPECTED.to_owned())?;
-    let kinds = items
-        .iter()
-        .map(|item| item.as_str().map(str::to_owned))
-        .collect::<Option<std::collections::BTreeSet<String>>>()
-        .ok_or_else(|| EXPECTED.to_owned())?;
+    let kinds = if let Some(value) = value.as_str() {
+        std::collections::BTreeSet::from([value.to_owned()])
+    } else {
+        value
+            .as_array()
+            .ok_or_else(|| EXPECTED.to_owned())?
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect::<Option<std::collections::BTreeSet<String>>>()
+            .ok_or_else(|| EXPECTED.to_owned())?
+    };
     if kinds.is_empty() {
         return Err(EXPECTED.to_owned());
     }
+    let present = &state.census().relations;
+    if let Some(unknown) = kinds
+        .iter()
+        .find(|kind| !present.contains_key(kind.as_str()))
+    {
+        let listed = present.keys().cloned().collect::<Vec<_>>().join(", ");
+        return Err(format!(
+            "relation_filter names {unknown:?}, which no edge in this graph carries; relations present: {listed}"
+        ));
+    }
     Ok(Some(kinds))
+}
+
+/// `compact` (the default) or `full`; any other value is an error.
+fn full_detail(args: &Value) -> Result<bool, String> {
+    match crate::operations::optional_str(args, "response_detail")? {
+        None | Some("compact") => Ok(false),
+        Some("full") => Ok(true),
+        Some(other) => Err(format!(
+            "response_detail must be compact or full, not {other:?}"
+        )),
+    }
 }

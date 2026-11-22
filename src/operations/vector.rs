@@ -1,5 +1,7 @@
 #[cfg(feature = "vector")]
-use crate::operations::{arg_bool, arg_u64};
+use crate::operations::arg_u64;
+#[cfg(feature = "vector")]
+use crate::operations::args::arg_bool;
 use blazingly_json::Value;
 #[cfg(feature = "vector")]
 use blazingly_json::json;

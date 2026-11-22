@@ -9,6 +9,21 @@ pub(crate) const SHARED_ARGUMENT_KEYS: &[&str] = &[
     "agent",
 ];
 
+/// Rejects every argument the catalog does not declare for `tool`.
+///
+/// The input schemas say `additionalProperties: false`; this is the same rule
+/// at call time, so a misspelled or retired argument fails instead of being
+/// answered as if it had been applied. `token_budget` passes on every tool:
+/// an operation that cannot apply it says so on the answer. A name the catalog
+/// does not define is left to the dispatcher, which reports the unknown tool.
+pub(crate) fn reject_undeclared_arguments(tool: &str, args: &Value) -> Result<(), String> {
+    let Some(mut keys) = super::declared_arguments(tool) else {
+        return Ok(());
+    };
+    keys.push("token_budget");
+    reject_unknown_arguments(tool, args, &keys)
+}
+
 /// Rejects tool-specific keys that are not advertised for `tool`.
 ///
 /// Shared keys always pass. MCP hosts may strip extras before delivery; this
@@ -31,11 +46,51 @@ pub(crate) fn reject_unknown_arguments(
             continue;
         }
         let listed = supported.into_iter().collect::<Vec<_>>().join(", ");
+        let retired = retired_argument(tool, key)
+            .map(|reason| format!(" ({reason})"))
+            .unwrap_or_default();
         return Err(format!(
-            "unknown argument `{key}` for {tool}; supported: {listed}"
+            "unknown argument `{key}` for {tool}{retired}; supported: {listed}"
         ));
     }
     Ok(())
+}
+
+/// Arguments an earlier catalog advertised although the operation never read
+/// them. They are refused like any unknown name; the reason tells a caller
+/// that relied on them what the answer actually did.
+fn retired_argument(tool: &str, key: &str) -> Option<&'static str> {
+    Some(match (tool, key) {
+        (
+            "get_dependents" | "change_impact" | "inspect_symbol" | "context_bundle",
+            "timeout_ms",
+        ) => "it was never applied: no time limit is enforced",
+        ("get_dependents" | "change_impact", "max_references") => {
+            "it was never applied: max_nodes and depth bound the walk"
+        }
+        ("get_dependents", "include_container_importers") => {
+            "it was never applied: the walk follows the coupling relations listed on the answer"
+        }
+        ("query_graph", "augment_seeds" | "context_filter" | "include_low_signal") => {
+            "it was never applied: seeds come from seed_symbols, seed_files or the question"
+        }
+        ("context_bundle", "max_reexports" | "max_source_files" | "include_classified") => {
+            "it was never applied: max_related, max_references and context_lines bound the bundle"
+        }
+        ("verified_change", "test_timeout_ms") => {
+            "it was never applied: verified_change runs no tests"
+        }
+        ("run_audit", "changed_files") => {
+            "it was never applied: findings are not filtered by file; base_ref with debt new keeps the findings a change introduced"
+        }
+        ("get_architecture_contract", "baseline_mode" | "confirm_token") => {
+            "it was never applied: preview reads only candidate_contract"
+        }
+        ("n8n_context" | "dify_context" | "agent_context" | "diagram_context", "task") => {
+            "it was never applied: the same relations and fragments are selected for every task"
+        }
+        _ => return None,
+    })
 }
 
 /// Validates `output_format` when present. Invalid values must fail rather than
@@ -106,9 +161,11 @@ pub(super) fn enum_schema(tool: &str, name: &str) -> Option<Value> {
         ("verified_change", "phase") => &["plan", "verify"],
         ("perf_attribution", "direction") => &["lower_is_better", "higher_is_better"],
         (
-            "get_dependents" | "change_impact" | "select_tests" | "rebuild_graph" | "open_repo",
+            "get_dependents" | "change_impact" | "select_tests" | "rebuild_graph" | "open_repo"
+            | "inspect_symbol" | "context_bundle" | "verified_change",
             "precision",
         ) => &["graph"],
+        ("n8n_trace" | "dify_trace" | "diagram_trace", "direction") => &["outgoing", "incoming"],
         ("trace_api_contract", "transport") => &["all", "http", "graphql", "grpc", "event"],
         ("trace_api_contract" | "get_neighbors", "response_detail") => &["compact", "full"],
         ("open_repo" | "rebuild_graph", "mode") => &["full", "no-tests", "tests-only"],

@@ -47,7 +47,7 @@ pub(crate) fn health_source_calls(ids: &[String]) -> Vec<(&'static str, Value)> 
             json!({"path": "lib/util.js", "line": 1, "column": 17}),
         ),
         ("find_references", json!({"label": ids[0]})),
-        ("context_bundle", json!({"label": ids[0], "depth": 3})),
+        ("context_bundle", json!({"label": ids[0], "max_related": 3})),
         (
             "find_duplicates",
             json!({"mode": "near_miss", "min_tokens": 12, "min_similarity": 70}),

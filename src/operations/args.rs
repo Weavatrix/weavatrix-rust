@@ -19,6 +19,7 @@ pub(crate) fn arg_u64(args: &Value, key: &str) -> Result<u64, String> {
     arg_value(args, key, "a non-negative integer", Value::as_u64)
 }
 
+#[cfg(any(feature = "semantic", feature = "vector"))]
 pub(crate) fn arg_bool(args: &Value, key: &str) -> Result<bool, String> {
     arg_value(args, key, "a boolean", Value::as_bool)
 }
@@ -54,6 +55,65 @@ pub(crate) fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, Str
                 .ok_or_else(|| format!("{key} must be a boolean"))
         })
         .transpose()
+}
+
+/// `top_n` for a ranked list: at least 1, `default` when omitted. Zero would
+/// answer an empty list that reads like "nothing ranks".
+pub(crate) fn top_n(args: &Value, default: usize) -> Result<usize, String> {
+    match optional_u64(args, "top_n")? {
+        None => Ok(default),
+        Some(0) => Err("top_n must be at least 1".to_owned()),
+        Some(value) => Ok(usize::try_from(value).unwrap_or(usize::MAX)),
+    }
+}
+
+/// A caller path as a repository-relative, forward-slash path: backslashes,
+/// a leading `./`, and an absolute path inside `root` are normalized. A path
+/// that leaves the repository is an error naming `field`.
+pub(crate) fn repository_path(
+    root: &std::path::Path,
+    field: &str,
+    raw: &str,
+) -> Result<String, String> {
+    let same = |left: &str, right: &str| {
+        if cfg!(windows) {
+            left.eq_ignore_ascii_case(right)
+        } else {
+            left == right
+        }
+    };
+    let mut path = raw.trim().replace('\\', "/");
+    if let Some(rest) = path.strip_prefix("//?/") {
+        path = rest.to_owned();
+    }
+    let root_text = root.to_string_lossy().replace('\\', "/");
+    let root_text = root_text.trim_start_matches("//?/").trim_end_matches('/');
+    let inside = path
+        .get(..root_text.len())
+        .is_some_and(|head| same(head, root_text))
+        && matches!(path.as_bytes().get(root_text.len()), None | Some(b'/'));
+    if inside {
+        path = path[root_text.len()..].trim_start_matches('/').to_owned();
+        if path.is_empty() {
+            return Err(format!(
+                "{field} {raw:?} names the repository root, not a file"
+            ));
+        }
+    }
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.to_owned();
+    }
+    let path = path.trim_end_matches('/').to_owned();
+    let absolute = path.starts_with('/') || path.as_bytes().get(1) == Some(&b':');
+    if absolute || path.split('/').any(|part| part == "..") {
+        return Err(format!(
+            "{field} {raw:?} is not a path inside the repository root {root_text}"
+        ));
+    }
+    if path.is_empty() {
+        return Err(format!("{field} {raw:?} names no file"));
+    }
+    Ok(path)
 }
 
 pub(crate) fn require_graph_precision(args: &Value) -> Result<(), String> {

@@ -1,7 +1,7 @@
 use super::position::{GraphHit, Query, Role};
 use super::scip::{Loaded, ScipHit};
 use crate::engine::RepositoryState;
-use crate::operations::{arg_u64, optional_str, optional_u64};
+use crate::operations::{optional_str, optional_u64};
 use blazingly_json::{Value, json};
 use weavatrix_graph::{Node, SourceSpan};
 
@@ -121,7 +121,8 @@ pub(super) fn occurrence_json(hit: &GraphHit) -> Value {
 }
 
 pub(super) fn page_limit(args: &Value) -> Result<(usize, usize), String> {
-    let max = usize::try_from(arg_u64(args, "max_results").unwrap_or(50)).unwrap_or(50);
+    let max =
+        usize::try_from(optional_u64(args, "max_results")?.unwrap_or(50)).unwrap_or(usize::MAX);
     if max == 0 || max > 500 {
         return Err("max_results must be between 1 and 500".to_owned());
     }

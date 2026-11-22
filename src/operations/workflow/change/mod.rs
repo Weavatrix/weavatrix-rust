@@ -22,8 +22,6 @@ pub(super) const CHANGE_IMPACT_KEYS: &[&str] = &[
     "depth",
     "max_nodes",
     "precision",
-    "max_references",
-    "timeout_ms",
     "max_changed_symbols",
     "include_line_shifts",
     "response_detail",
