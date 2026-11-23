@@ -17,6 +17,8 @@ mod agent_schema;
 mod agent_skills;
 #[path = "domains/dify_apps.rs"]
 mod dify_apps;
+#[path = "dify_support/context.rs"]
+mod dify_context;
 #[path = "domains/dify_variables.rs"]
 mod dify_variables;
 #[path = "domains/n8n_array_documents.rs"]

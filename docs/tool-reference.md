@@ -296,8 +296,13 @@ live n8n API, editor, or executor.
 - `dify_inventory`: exported apps, nodes, mode, DSL version, and coverage.
 - `dify_trace`: bounded `flows_to`, `depends_on_output`, selector, and
   typed data-relation walks with a 100-node page and cursor.
-- `dify_context`: selected node dependencies, selector/marker sites, and
-  explicit runtime gaps.
+- `dify_context`: selected node or app dependencies, selector/marker sites,
+  downstream consumers (`flows_to` successors and readers of its output or
+  of a variable it writes), its own YAML lines, and explicit runtime gaps.
+  Every section is always computed; `max_related` caps each one, and
+  `bounds.sections` reports found, shown, and truncated per section. Labels
+  resolve only to Dify apps, nodes (title or raw export id), and app
+  variables.
 
 Dify is recognized after YAML parse. Same display names in different app
 files stay distinct. Chat and other modes are recognized without a fake
