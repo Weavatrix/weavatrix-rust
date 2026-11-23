@@ -210,6 +210,10 @@
   `require`) resolves to that module's declaration. A column inside a name
   resolves like its first column, and a usage of the name under the cursor
   wins over an alias or a definition of the same size.
+- An Agent plugin overlay (`.claude-plugin/`, `.codex-plugin/` and the
+  others) or a `skills/` directory at the repository root is recognised as
+  a native manifest, and its package is the repository root rather than the
+  overlay directory itself.
 
 ## 2.17.17 - 2026-11-13
 

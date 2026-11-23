@@ -50,13 +50,18 @@ pub(super) fn normalized(path: &str) -> String {
 pub(super) fn profile_from_path(path: &str) -> Profile {
     let normalized = normalized(path);
     for (directory, profile) in NATIVE_DIRS {
-        if normalized.contains(&format!("/{directory}/"))
-            || normalized.contains(&format!("{directory}/"))
-        {
+        if has_dir(&normalized, directory) {
             return *profile;
         }
     }
     Profile::Native
+}
+
+/// `directory` is a whole path segment, at the repository root or below it.
+#[must_use]
+pub(super) fn has_dir(normalized: &str, directory: &str) -> bool {
+    normalized.starts_with(&format!("{directory}/"))
+        || normalized.contains(&format!("/{directory}/"))
 }
 
 #[must_use]
@@ -80,7 +85,7 @@ pub(super) fn native_plugin_path(path: &str) -> bool {
     let normalized = normalized(path);
     NATIVE_DIRS
         .iter()
-        .any(|(directory, _)| normalized.contains(&format!("/{directory}/")))
+        .any(|(directory, _)| has_dir(&normalized, directory))
 }
 
 #[must_use]
@@ -110,8 +115,16 @@ pub(super) fn schema_version(schema: Option<&str>) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_skill_file, looks_promising, profile_from_path};
+    use super::{is_skill_file, looks_promising, native_plugin_path, profile_from_path};
     use crate::language::agent::model::Profile;
+
+    #[test]
+    fn root_overlay_is_a_native_manifest() {
+        assert!(native_plugin_path(".claude-plugin/plugin.json"));
+        assert!(native_plugin_path("plugins/x/.codex-plugin/plugin.json"));
+        assert!(!native_plugin_path("x.claude-plugin/plugin.json"));
+        assert_eq!(profile_from_path(".grok-plugin/plugin.json"), Profile::Grok);
+    }
 
     #[test]
     fn skill_file_name_is_exact() {

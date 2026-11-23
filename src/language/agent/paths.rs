@@ -2,18 +2,23 @@ use super::detect::normalized;
 use crate::language::yaml_doc;
 use weavatrix_graph::{SourcePosition, SourceSpan};
 
+/// The package directory: the parent of a client overlay or `skills/`
+/// directory, or the file's own directory. The repository root is `""`.
 #[must_use]
 pub(super) fn package_root(path: &str) -> String {
     let normalized = normalized(path);
     for marker in [
-        "/.cursor-plugin/",
-        "/.claude-plugin/",
-        "/.codex-plugin/",
-        "/.grok-plugin/",
-        "/dev.kiro/",
-        "/skills/",
+        ".cursor-plugin",
+        ".claude-plugin",
+        ".codex-plugin",
+        ".grok-plugin",
+        "dev.kiro",
+        "skills",
     ] {
-        if let Some(index) = normalized.find(marker) {
+        if normalized.starts_with(&format!("{marker}/")) {
+            return String::new();
+        }
+        if let Some(index) = normalized.find(&format!("/{marker}/")) {
             return normalized[..index].to_owned();
         }
     }
@@ -84,6 +89,8 @@ mod tests {
             package_root("plugins/demo/skills/lookup/SKILL.md"),
             "plugins/demo"
         );
+        assert_eq!(package_root(".claude-plugin/plugin.json"), "");
+        assert_eq!(package_root("skills/access/SKILL.md"), "");
         assert!(plugin_relative("./bin/server"));
         assert!(escapes_root("../bin/server"));
         assert!(!plugin_relative("data"));
