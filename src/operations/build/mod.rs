@@ -8,6 +8,7 @@ mod ecosystems;
 mod go;
 mod manifests;
 mod model;
+mod npm;
 mod python;
 mod render;
 

@@ -20,6 +20,8 @@ mod tool_fixture;
 
 #[path = "tools/argument_contracts/mod.rs"]
 mod argument_contracts;
+#[path = "tools/ci_build_gaps/mod.rs"]
+mod ci_build_gaps;
 #[path = "tools/ci_restrictions/mod.rs"]
 mod ci_restrictions;
 #[path = "tools/config_identity.rs"]

@@ -27,6 +27,11 @@ pub(super) fn inspect_action(invocation: &mut ActionInvocation<'_>) {
     let Some(reference) = invocation.step.uses.as_deref() else {
         return;
     };
+    if !reference.starts_with("./") {
+        let note = format!("{}: remote action body not available", invocation.id);
+        invocation.unresolved.push(note);
+        return;
+    }
     let Some(base) = action::local_path(reference) else {
         invocation
             .unresolved
@@ -83,6 +88,7 @@ pub(super) fn inspect_action(invocation: &mut ActionInvocation<'_>) {
                 "detail": found.detail,
                 "target": found.target,
                 "target_resolved": found.target_exists,
+                "target_kinds": found.target_kinds,
                 "package": found.package,
                 "manifest_path": found.manifest_path,
                 "recognition": found.reliability,
@@ -107,6 +113,7 @@ pub(super) struct ScriptInvocation<'a> {
     pub step: &'a Step,
     pub working: Option<&'a str>,
     pub id: &'a str,
+    pub scenario: &'a super::scenario::Scenario,
     pub restrictions: &'a mut Vec<Value>,
     pub unresolved: &'a mut Vec<String>,
 }
@@ -115,7 +122,8 @@ pub(super) fn inspect_script(invocation: &mut ScriptInvocation<'_>) {
     let Some(command) = invocation.step.command.as_deref() else {
         return;
     };
-    inspect_npm(invocation, command);
+    super::npm::inspect(invocation, command);
+    let applicability = super::npm::nested_applicability(invocation);
     for line in command.lines().map(str::trim) {
         let words = line.split_whitespace().collect::<Vec<_>>();
         let path = match words.as_slice() {
@@ -178,6 +186,7 @@ pub(super) fn inspect_script(invocation: &mut ScriptInvocation<'_>) {
                 "detail": found.detail,
                 "target": found.target,
                 "target_resolved": found.target_exists,
+                "target_kinds": found.target_kinds,
                 "package": found.package,
                 "manifest_path": found.manifest_path,
                 "recognition": "LITERAL_HELPER_LINE",
@@ -185,7 +194,7 @@ pub(super) fn inspect_script(invocation: &mut ScriptInvocation<'_>) {
                            "byte_span": span},
                 "invoked_from": {"path": invocation.workflow.path,
                                  "job": invocation.job.id, "step": invocation.step.index},
-                "applicability": "UNDETERMINED",
+                "applicability": applicability,
                 "execution": "NOT_OBSERVED",
                 "failure_effect": "UNDETERMINED",
                 "remote_enforcement": "NOT_OBSERVED"
@@ -196,96 +205,4 @@ pub(super) fn inspect_script(invocation: &mut ScriptInvocation<'_>) {
             invocation.id
         ));
     }
-}
-
-fn inspect_npm(invocation: &mut ScriptInvocation<'_>, command: &str) {
-    let Some(script_name) = command.lines().find_map(|line| {
-        let words = line.split_whitespace().collect::<Vec<_>>();
-        match words.as_slice() {
-            ["npm" | "npm.cmd" | "pnpm" | "yarn", "run", name, ..] => Some(*name),
-            ["npm" | "npm.cmd" | "pnpm" | "yarn", "test", ..] => Some("test"),
-            _ => None,
-        }
-    }) else {
-        return;
-    };
-    let package_path = invocation.working.map_or_else(
-        || "package.json".to_owned(),
-        |working| format!("{}/package.json", working.trim_end_matches('/')),
-    );
-    if package_path.contains("${{")
-        || !Path::new(&package_path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
-    {
-        invocation.unresolved.push(format!(
-            "{}: dynamic or escaping package script scope",
-            invocation.id
-        ));
-        return;
-    }
-    let Some(package) = read::captured_path(invocation.state, &package_path) else {
-        invocation
-            .unresolved
-            .push(format!("{}: package.json unavailable", invocation.id));
-        return;
-    };
-    let Ok(value) = blazingly_json::from_slice::<Value>(&package.bytes) else {
-        invocation.unresolved.push(format!(
-            "{}: package.json could not be parsed",
-            invocation.id
-        ));
-        return;
-    };
-    let Some(body) = value
-        .pointer(&format!(
-            "/scripts/{}",
-            script_name.replace('~', "~0").replace('/', "~1")
-        ))
-        .and_then(Value::as_str)
-    else {
-        invocation
-            .unresolved
-            .push(format!("{}: npm script target unavailable", invocation.id));
-        return;
-    };
-    let nested = Step {
-        index: 0,
-        name: None,
-        command: Some(body.to_owned()),
-        uses: None,
-        condition: None,
-        continue_on_error: None,
-        working_directory: None,
-        with: None,
-    };
-    for (ordinal, found) in
-        super::recognize::in_step(Some((invocation.build, invocation.working)), &nested)
-            .into_iter()
-            .enumerate()
-    {
-        invocation.restrictions.push(json!({
-            "id": format!("{}/npm/{}/{}", invocation.id, found.kind, ordinal + 1),
-            "kind": found.kind,
-            "declared": true,
-            "detail": found.detail,
-            "target": found.target,
-            "target_resolved": found.target_exists,
-            "package": found.package,
-            "manifest_path": found.manifest_path,
-            "recognition": "LITERAL_PACKAGE_SCRIPT",
-            "source": {"path": package.path, "content_digest": package.digest,
-                       "script": script_name},
-            "invoked_from": {"path": invocation.workflow.path,
-                             "job": invocation.job.id, "step": invocation.step.index},
-            "applicability": "UNDETERMINED",
-            "execution": "NOT_OBSERVED",
-            "failure_effect": "UNDETERMINED",
-            "remote_enforcement": "NOT_OBSERVED"
-        }));
-    }
-    invocation.unresolved.push(format!(
-        "{}: package script shell control flow not evaluated",
-        invocation.id
-    ));
 }

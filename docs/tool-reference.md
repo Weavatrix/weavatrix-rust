@@ -46,7 +46,13 @@ schemas are authoritative.
   `view=connectivity` is the older weak-component grouping. Algorithm
   parameters and explaining boundary edges are in the result.
 - `build_graph`: workspace aggregators, members, targets and runner
-  configurations from manifest evidence; no build tool is executed.
+  configurations from manifest evidence; no lockfile is read and no build tool
+  is executed. `max_members` outside 1 to 2000 is an error and the applied cap
+  is echoed. A registry dependency is `EXTERNAL_DECLARATION`; only a local spec
+  no member claims (npm `workspace:`, `file:`, `link:`) stays unresolved and
+  makes the status INCOMPLETE through `analysis.unknowns_total`. A Cargo
+  `build.rs` (or `package.build`) is a `custom-build` target that
+  build-dependencies name as their `source_target`.
   `internal_dependencies` follow the dependency cap with their own totals, and
   entity ids name the repository by a 64-bit digest of its root.
 
@@ -210,10 +216,19 @@ is weak evidence for each of them, and profiler attribution it is not.
 - `ci_restrictions`: parse local GitHub Actions workflows into jobs, steps,
   `needs`, static matrix declarations, artifact references, and literal check
   invocations. It follows local composite actions and supported literal helper
-  and npm scripts without executing them. Pass `scenario.event`, `branch` (the
-  base branch for a pull request), and `changed_files` for bounded trigger
-  applicability. Dynamic expressions, shell control flow, remote action bodies,
-  execution, and remote merge enforcement remain explicit unknowns.
+  and npm scripts without executing them; every `&&`/`;` command of a line and
+  every `npm run` script a step names is recognised. Pass `scenario.event` (a
+  GitHub Actions event name, any case), `branch` (the base branch for a pull
+  request; `refs/heads/` is dropped), and `changed_files` (repository-relative;
+  `\` and a leading `./` are normalised, an absolute or `..` path is an error)
+  for bounded trigger applicability. A nested script check never applies where
+  its invoking step does not. Dynamic `${{ }}` run commands, shell control
+  flow, remote action bodies, execution, and remote merge enforcement remain
+  explicit unknowns listed in `unresolved`. `scope` is a substring of the
+  workflow path; one that matches nothing is status `NOT_FOUND` with
+  `scope_available`. `token_budget` trims config digests, workflows, and
+  unresolved before restrictions, and each cut list's `_truncated` flag says
+  so.
 - `explain_restriction`: retrieve one finding by its stable `id`, including
   source digest, byte span when available, applicability, and failure effect.
   A configured coverage threshold is not measured coverage. A local workflow
@@ -221,7 +236,12 @@ is weak evidence for each of them, and profiler attribution it is not.
 
 - `ci_protection`: candidate checks and declared rule bindings for an
   explicit `files` list. Component and membership ids in the answer are path
-  labels, and `restrictions_unresolved` is capped at 20. It does not read the
+  labels, and `restrictions_unresolved` is capped at 20. A worktree file the
+  graph does not hold is `in_graph: false` and `UNMATCHED`, binds to no
+  member, and makes the answer INCOMPLETE. A
+  `cargo test` candidate selects the targets its flags build (`--all-targets`
+  adds benches; plain `cargo test` covers lib, bin, test, and example
+  targets). It does not read the
   worktree diff and is not attached to `prepare_change`, `change_impact`,
   `verified_change`, or `graph_diff`. Execution and provider enforcement stay
   unproven.

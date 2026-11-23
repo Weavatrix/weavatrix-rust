@@ -244,6 +244,22 @@
   verify_capabilities lists unmapped endpoints without a contract. The
   starter and architecture_inventory count only code: data files, a lone
   `plugin` file and non-resource YAML no longer name a style or a role.
+- build_graph says it reads no lockfile, echoes the applied `max_members`,
+  marks a registry dependency `EXTERNAL_DECLARATION` and leaves only a local
+  spec no member claims (npm `workspace:`, `file:`, `link:`) unresolved,
+  which `analysis.unknowns_total` counts and which makes the status
+  INCOMPLETE. A Cargo `build.rs` (or `package.build`) is a `custom-build`
+  target that build-dependencies name as `source_target`. ci_restrictions
+  recognises every `&&`/`;` command of a run line and follows `npm run`
+  scripts one level, keeps `${{ }}` commands and shell control flow in
+  `unresolved`, answers a `scope` matching no workflow with `NOT_FOUND` and
+  `scope_available`, validates `scenario` (event name, `refs/heads/`,
+  repository-relative `changed_files`), trims config digests, workflows and
+  unresolved before restrictions under `token_budget`, and gives a
+  `cargo_test` row its `target_kinds`. ci_protection marks a worktree file
+  the graph does not hold `in_graph: false` and `UNMATCHED` instead of
+  binding it to the root member, counts it in `unmatched_total`, and selects
+  the Cargo targets a `cargo test` command's flags build.
 
 ## 2.17.17 - 2026-11-13
 

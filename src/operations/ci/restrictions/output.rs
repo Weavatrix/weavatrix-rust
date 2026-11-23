@@ -123,6 +123,27 @@ pub(super) fn step_summary(step: &Step, working: Option<&str>) -> Value {
     })
 }
 
+/// `scope` is a substring of the workflow path. A scope that selects no
+/// workflow says so and lists, at most 20, the paths it could have named.
+pub(super) fn scope_echo(
+    result: &mut Value,
+    scope: &str,
+    matched: usize,
+    all: &[workflow::Workflow],
+) {
+    result["scope"] = json!(scope);
+    result["scope_matched"] = json!(matched);
+    if matched == 0 {
+        result["scope_available"] = json!(
+            all.iter()
+                .take(20)
+                .map(|workflow| workflow.path.as_str())
+                .collect::<Vec<_>>()
+        );
+        result["scope_available_total"] = json!(all.len());
+    }
+}
+
 pub(super) fn page_side_channels(result: &mut Value, max: usize) {
     let workflow_total = result["workflows"].as_array().map_or(0, Vec::len);
     let workflows = result["workflows"].as_array().map(|workflows| {

@@ -40,8 +40,8 @@ impl Scenario {
                     .map(|value| {
                         value
                             .as_str()
-                            .map(str::to_owned)
                             .ok_or_else(|| "scenario.changed_files must contain paths".to_owned())
+                            .and_then(repository_path)
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             ),
@@ -49,8 +49,14 @@ impl Scenario {
             None => None,
         };
         Ok(Self {
-            event: string("event")?,
-            branch: string("branch")?,
+            event: string("event")?
+                .map(|event| event_name(&event))
+                .transpose()?,
+            branch: string("branch")?.map(|branch| {
+                branch
+                    .strip_prefix("refs/heads/")
+                    .map_or(branch.clone(), str::to_owned)
+            }),
             changed_files,
         })
     }
@@ -62,6 +68,78 @@ impl Scenario {
             changed_files: None,
         }
     }
+}
+
+/// GitHub Actions event names a workflow `on:` key can hold.
+const EVENTS: &[&str] = &[
+    "branch_protection_rule",
+    "check_run",
+    "check_suite",
+    "create",
+    "delete",
+    "deployment",
+    "deployment_status",
+    "discussion",
+    "discussion_comment",
+    "fork",
+    "gollum",
+    "image_version",
+    "issue_comment",
+    "issues",
+    "label",
+    "merge_group",
+    "milestone",
+    "page_build",
+    "project",
+    "project_card",
+    "project_column",
+    "public",
+    "pull_request",
+    "pull_request_review",
+    "pull_request_review_comment",
+    "pull_request_target",
+    "push",
+    "registry_package",
+    "release",
+    "repository_dispatch",
+    "schedule",
+    "status",
+    "watch",
+    "workflow_call",
+    "workflow_dispatch",
+    "workflow_run",
+];
+
+/// Event names are lower case in a workflow; any spelling of a real event
+/// is accepted, and anything else is an error rather than a silent miss.
+fn event_name(event: &str) -> Result<String, String> {
+    let lower = event.trim().to_ascii_lowercase();
+    if EVENTS.contains(&lower.as_str()) {
+        Ok(lower)
+    } else {
+        Err(format!(
+            "scenario.event must be a GitHub Actions event name such as push or pull_request; got {event}"
+        ))
+    }
+}
+
+/// A changed path as path filters see it: repository-relative with `/`
+/// separators and no leading `./`. An empty, absolute or escaping path
+/// names nothing a filter could match, so it is an error.
+fn repository_path(raw: &str) -> Result<String, String> {
+    let mut path = raw.trim().replace('\\', "/");
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.to_owned();
+    }
+    let bytes = path.as_bytes();
+    let absolute = path.starts_with('/')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
+    if path.is_empty() || absolute || path.split('/').any(|part| part == "..") {
+        return Err(format!(
+            "scenario.changed_files entries must be repository-relative paths; got {raw:?}"
+        ));
+    }
+    Ok(path)
 }
 
 pub(super) fn trigger(workflow: &Workflow, scenario: &Scenario) -> &'static str {

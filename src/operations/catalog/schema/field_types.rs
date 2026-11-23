@@ -8,9 +8,9 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
             "description": "Optional local scenario. For pull_request, branch means the base branch. No secrets or credentials.",
             "additionalProperties": false,
             "properties": {
-                "event": {"type": "string"},
-                "branch": {"type": "string"},
-                "changed_files": {"type": "array", "items": {"type": "string"}}
+                "event": {"type": "string", "description": "A GitHub Actions event name such as push or pull_request, in any case; another name is an error"},
+                "branch": {"type": "string", "description": "Short branch name; a leading refs/heads/ is removed"},
+                "changed_files": {"type": "array", "items": {"type": "string"}, "description": "Repository-relative paths; backslashes become / and a leading ./ is removed. An empty, absolute or .. path is an error"}
             }
         });
     }

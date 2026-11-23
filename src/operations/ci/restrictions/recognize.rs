@@ -1,6 +1,7 @@
 use super::super::workflow::Step;
 use crate::operations::build::BuildModel;
 
+#[derive(Default)]
 pub(super) struct Found {
     pub kind: &'static str,
     pub detail: String,
@@ -10,32 +11,37 @@ pub(super) struct Found {
     pub manifest_path: Option<String>,
     pub reliability: &'static str,
     pub source_text: String,
+    /// Cargo target kinds a `cargo test` builds besides a named `--test`.
+    pub target_kinds: Vec<&'static str>,
 }
 
+/// Every literal check of a run step. Each `&&`- or `;`-separated command
+/// of a line is recognised; the evidence span stays the whole line.
 pub(super) fn in_step(build: Option<(&BuildModel, Option<&str>)>, step: &Step) -> Vec<Found> {
     let Some(command) = step.command.as_deref() else {
         return Vec::new();
     };
     let mut found = Vec::new();
     for line in command.lines().map(str::trim) {
-        if line.is_empty()
-            || line.starts_with('#')
-            || line.starts_with("echo ")
-            || line.starts_with("printf ")
-        {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let executable = line.strip_prefix("if ").unwrap_or(line);
-        let words = executable.split_whitespace().collect::<Vec<_>>();
-        let Some(first) = words.first() else { continue };
-        if *first == "cargo" {
-            cargo(build, executable, &words, &mut found);
-        } else if matches!(*first, "npm" | "npm.cmd" | "pnpm" | "yarn") {
-            npm(&words, &mut found);
-        } else if *first == "npx" {
-            javascript(&words, &mut found);
-        } else if matches!(*first, "go" | "weavatrix" | "weavatrix-rust") {
-            other(&words, &mut found);
+        for segment in super::shell::segments(line) {
+            if segment.starts_with("echo ") || segment.starts_with("printf ") {
+                continue;
+            }
+            let executable = segment.strip_prefix("if ").unwrap_or(segment);
+            let words = executable.split_whitespace().collect::<Vec<_>>();
+            let Some(first) = words.first() else { continue };
+            if *first == "cargo" {
+                cargo(build, executable, &words, &mut found);
+            } else if matches!(*first, "npm" | "npm.cmd" | "pnpm" | "yarn") {
+                npm(&words, &mut found);
+            } else if *first == "npx" {
+                javascript(&words, &mut found);
+            } else if matches!(*first, "go" | "weavatrix" | "weavatrix-rust") {
+                other(&words, &mut found);
+            }
         }
         for item in &mut found {
             if item.source_text.is_empty() {
@@ -66,7 +72,7 @@ fn other(words: &[&str], found: &mut Vec<Found>) {
         package: None,
         manifest_path: None,
         reliability: "LITERAL_COMMAND",
-        source_text: String::new(),
+        ..Found::default()
     });
 }
 
@@ -87,7 +93,7 @@ fn javascript(words: &[&str], found: &mut Vec<Found>) {
         package: None,
         manifest_path: None,
         reliability: "LITERAL_COMMAND",
-        source_text: String::new(),
+        ..Found::default()
     });
 }
 
@@ -107,7 +113,7 @@ fn cargo(
             package: None,
             manifest_path: None,
             reliability: "LITERAL_COMMAND",
-            source_text: String::new(),
+            ..Found::default()
         }),
         Some("clippy") => found.push(Found {
             kind: "clippy",
@@ -121,7 +127,7 @@ fn cargo(
             package: None,
             manifest_path: None,
             reliability: "LITERAL_COMMAND",
-            source_text: String::new(),
+            ..Found::default()
         }),
         Some("test") => cargo_test(build, words, found),
         Some("llvm-cov") => {
@@ -145,7 +151,7 @@ fn cargo(
                     package: None,
                     manifest_path: None,
                     reliability: "LITERAL_COMMAND",
-                    source_text: String::new(),
+                    ..Found::default()
                 });
             }
         }
@@ -157,7 +163,7 @@ fn cargo(
             package: None,
             manifest_path: None,
             reliability: "KNOWN_COUNTEREXAMPLE",
-            source_text: String::new(),
+            ..Found::default()
         }),
         Some("audit") => found.push(Found {
             kind: "cargo_audit",
@@ -167,7 +173,7 @@ fn cargo(
             package: None,
             manifest_path: None,
             reliability: "LITERAL_COMMAND",
-            source_text: String::new(),
+            ..Found::default()
         }),
         _ => {}
     }
@@ -204,13 +210,47 @@ fn cargo_test(build: Option<(&BuildModel, Option<&str>)>, words: &[&str], found:
         } else {
             "default feature selection".to_owned()
         },
+        target_kinds: cargo_test_kinds(words, target.is_some()),
         target,
         target_exists: exists,
         package,
         manifest_path,
         reliability: "LITERAL_COMMAND",
-        source_text: String::new(),
+        ..Found::default()
     });
+}
+
+/// The target kinds `cargo test` compiles. Selection flags name them;
+/// without any, Cargo builds the library and binary unit tests, the
+/// integration tests, and the examples. `--test NAME` selects that test,
+/// which the caller carries as the named target; `--bin`, `--bench` and
+/// `--example` with a name select one target this list does not claim.
+fn cargo_test_kinds(words: &[&str], named_test: bool) -> Vec<&'static str> {
+    let mut kinds = Vec::new();
+    let mut explicit = named_test;
+    for word in words {
+        let selected: &[&'static str] = match *word {
+            "--all-targets" => &["lib", "bin", "test", "bench", "example"],
+            "--lib" | "--doc" => &["lib"],
+            "--bins" => &["bin"],
+            "--tests" => &["lib", "bin", "test"],
+            "--benches" => &["bench"],
+            "--examples" => &["example"],
+            "--bin" | "--bench" | "--example" => {
+                explicit = true;
+                &[]
+            }
+            _ => &[],
+        };
+        explicit |= !selected.is_empty();
+        kinds.extend_from_slice(selected);
+    }
+    if !explicit {
+        kinds.extend(["lib", "bin", "test", "example"]);
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    kinds
 }
 
 fn npm(words: &[&str], found: &mut Vec<Found>) {
@@ -231,7 +271,7 @@ fn npm(words: &[&str], found: &mut Vec<Found>) {
             package: None,
             manifest_path: None,
             reliability: "WRAPPER_UNRESOLVED",
-            source_text: String::new(),
+            ..Found::default()
         });
     }
 }

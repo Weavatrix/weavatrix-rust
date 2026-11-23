@@ -45,6 +45,8 @@ pub(super) struct CargoManifest {
     pub(super) autotests: Option<bool>,
     pub(super) autobenches: Option<bool>,
     pub(super) autoexamples: Option<bool>,
+    /// `package.build`: a script path, `false`, or absent (`build.rs`).
+    pub(super) build: Option<Value>,
 }
 
 pub(super) fn cargo_manifest(text: &str) -> CargoManifest {
@@ -62,6 +64,7 @@ pub(super) fn cargo_manifest(text: &str) -> CargoManifest {
         manifest.autotests = boolean(package, "autotests");
         manifest.autobenches = boolean(package, "autobenches");
         manifest.autoexamples = boolean(package, "autoexamples");
+        manifest.build = package.get("build").cloned();
     }
     if let Some(workspace) = root.get("workspace").and_then(Value::as_table) {
         manifest.workspace = true;

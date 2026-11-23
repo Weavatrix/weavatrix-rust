@@ -71,6 +71,7 @@ pub(super) fn report(args: &Value, model: &BuildModel) -> Result<Value, String> 
         "workspaces": rendered,
         "workspaces_total": workspaces_total,
         "members_total": members_total,
+        "max_members": max_members,
         "members_truncated": members_total > max_members,
         "targets_truncated": targets_truncated,
         "tasks_truncated": tasks_truncated,
@@ -80,7 +81,7 @@ pub(super) fn report(args: &Value, model: &BuildModel) -> Result<Value, String> 
         "runners_truncated": runners_total > 200,
         "manifest_diagnostics": model.diagnostics,
         "input_capture": model.input_capture,
-        "model": "manifest and lockfile evidence only; no build tool was executed",
+        "model": "manifest evidence only; no lockfile is read and no build tool was executed",
         "semantic_precision": "BOUNDED_STATIC"
     }))
 }
@@ -126,32 +127,6 @@ pub(super) fn script_tasks(
             } else {
                 "SHELL_DEPENDENT"
             },
-        })
-        .collect()
-}
-pub(super) fn npm_dependencies(
-    repository: &str,
-    manifest: &str,
-    dependencies: &[(String, &'static str)],
-) -> Vec<BuildDependency> {
-    dependencies
-        .iter()
-        .map(|(name, scope)| BuildDependency {
-            id: entity_id(
-                repository,
-                "build-dependency",
-                &["npm", manifest, name, scope],
-            ),
-            name: name.clone(),
-            native_name: name.clone(),
-            member: None,
-            source_target: None,
-            target: None,
-            scope,
-            condition: "UNCONDITIONAL_DECLARATION".to_owned(),
-            condition_ast: BuildCondition::Always,
-            workspace_inherited: false,
-            resolution: "EXTERNAL_OR_UNRESOLVED",
         })
         .collect()
 }
@@ -227,6 +202,13 @@ pub(super) fn cargo_targets(
     if parsed.autolib != Some(false) {
         add_implicit("lib", &package_name.replace('-', "_"), "src/lib.rs");
     }
+    // Cargo builds `build.rs` (or `package.build`) as the custom-build target
+    // that build-dependencies attach to; `build = false` turns it off.
+    match &parsed.build {
+        Some(toml::Value::Boolean(false)) => {}
+        Some(toml::Value::String(path)) => add_implicit("custom-build", "build-script-build", path),
+        _ => add_implicit("custom-build", "build-script-build", "build.rs"),
+    }
     for (kind, directory, enabled) in [
         ("test", "tests", parsed.autotests != Some(false)),
         ("bench", "benches", parsed.autobenches != Some(false)),
@@ -247,6 +229,20 @@ pub(super) fn cargo_targets(
         }
     }
     targets
+}
+
+/// Build-dependencies compile into the custom-build target, so that target
+/// is their source when the package has one.
+pub(super) fn attach_build_script(targets: &[BuildTarget], dependencies: &mut [BuildDependency]) {
+    let Some(script) = targets.iter().find(|target| target.kind == "custom-build") else {
+        return;
+    };
+    for dependency in dependencies
+        .iter_mut()
+        .filter(|dependency| dependency.scope == "build-dependencies")
+    {
+        dependency.source_target = Some(script.id.clone());
+    }
 }
 
 /// `name.rs` or `name/main.rs` directly under an auto-discovered directory.

@@ -187,6 +187,6 @@ fn standalone_manifests_and_runner_configurations_are_reported() {
     }
     assert_eq!(
         report["model"],
-        "manifest and lockfile evidence only; no build tool was executed"
+        "manifest evidence only; no lockfile is read and no build tool was executed"
     );
 }

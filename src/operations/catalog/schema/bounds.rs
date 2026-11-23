@@ -81,9 +81,6 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
         ("god_nodes" | "list_communities" | "module_map", "top_n") => {
             Some(json!({"type": "integer", "minimum": 1}))
         }
-        ("build_graph", "max_members") => {
-            Some(json!({"type": "integer", "minimum": 1, "maximum": 2000}))
-        }
         ("get_neighbors" | "find_references", "max_results") => {
             Some(json!({"type": "integer", "minimum": 1, "maximum": 500}))
         }
@@ -99,17 +96,26 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "default": 100,
             "description": "recent_requests rows, newest first. recent_requests_total counts the retained log"
         })),
-        _ => verdict_bound(tool, name),
+        _ => report_bound(tool, name),
     }
 }
 
-fn verdict_bound(tool: &str, name: &str) -> Option<Value> {
-    (tool == "verify_architecture" && name == "max_results").then(|| {
-        json!({
+/// Caps on the members and rows of a structural report.
+fn report_bound(tool: &str, name: &str) -> Option<Value> {
+    match (tool, name) {
+        ("build_graph", "max_members") => Some(json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "default": 500,
+            "description": "Members shown, 1 to 2000 (another value is an error). Passing it also slims each member to 4 targets, 8 dependencies and 4 modules; the applied cap is echoed as max_members"
+        })),
+        ("verify_architecture", "max_results") => Some(json!({
             "type": "integer",
             "minimum": 0,
             "default": 50,
             "description": "Rows kept in each verdict list beside its _total; 0 returns every row"
-        })
-    })
+        })),
+        _ => None,
+    }
 }

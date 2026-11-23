@@ -2,6 +2,7 @@
 //! or contact a provider.
 
 mod action;
+mod changed;
 mod ignore;
 mod inventory;
 mod linkage;

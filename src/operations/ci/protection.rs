@@ -1,35 +1,21 @@
+use super::changed::{known_files, resolve_path};
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
 
 pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     crate::operations::reject_unknown_arguments("ci_protection", args, &["files"])?;
-    let files = args
-        .get("files")
-        .ok_or_else(|| "files is required".to_owned())?;
-    let files = files
-        .as_array()
-        .ok_or_else(|| "files must be an array of strings".to_owned())?;
-    if files.is_empty() {
-        return Err("files must name at least one repository path".to_owned());
-    }
-    // Each path is bound as the repository spells it. A path that is not in
-    // the worktree would otherwise fall back to the root manifest and read
-    // like a protected file.
-    let changed_all = files
-        .iter()
-        .map(|item| {
-            let raw = item
-                .as_str()
-                .ok_or_else(|| "files must contain only strings".to_owned())?;
-            let path = crate::operations::repository_path(state.root(), "file", raw)?;
-            if !state.root().join(&path).exists() {
-                return Err(format!("file {path:?} does not exist in the worktree"));
-            }
-            Ok(path)
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let changed_all = listed_files(state, args)?;
     let changed_total = changed_all.len();
-    let changed = changed_all.into_iter().take(100).collect::<Vec<_>>();
+    let known = known_files(state);
+    let changed = changed_all
+        .iter()
+        .take(100)
+        .map(|file| resolve_path(file, &known))
+        .collect::<Vec<_>>();
+    let unmatched = changed
+        .iter()
+        .filter(|(_, reason)| reason.is_some())
+        .count();
     let memberships = crate::operations::architecture::structural_memberships(state);
     let build = crate::operations::build::model(state);
     let declaration = crate::operations::architecture::contract::load_optional(state);
@@ -73,9 +59,14 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
     {
         diagnostics.push("ci_restrictions has unresolved evidence".to_owned());
     }
+    if unmatched > 0 {
+        diagnostics.push(format!(
+            "{unmatched} listed path(s) name no repository file in the graph and bind to no member"
+        ));
+    }
     let (unresolved, unresolved_total) = unresolved_page(restrictions.as_ref().ok());
     let unresolved_len = unresolved.as_array().map_or(0, Vec::len);
-    let truncated = changed_total > changed.len()
+    let truncated = changed_total > selected.len()
         || checks_total.is_some_and(|total| total > candidates.len() as u64)
         || bindings_total > rule_bindings.len()
         || unresolved_total.is_some_and(|total| total > unresolved_len);
@@ -85,6 +76,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         "diagnostics": diagnostics,
         "truncated": truncated,
         "changed_total": changed_total,
+        "unmatched_total": unmatched,
         "candidate_checks_total": checks_total,
         "restrictions_status": restrictions.as_ref().ok().map(|child| &child["status"]),
         "restrictions_unresolved": unresolved,
@@ -95,6 +87,36 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         "declared_rule_bindings": rule_bindings,
         "reason": "local workflow checks are candidates; event, path filters, execution and remote enforcement are not proven"
     }))
+}
+
+/// The listed paths as the repository spells them; a path that is not in the
+/// worktree is an error.
+fn listed_files(state: &RepositoryState, args: &Value) -> Result<Vec<String>, String> {
+    let files = args
+        .get("files")
+        .ok_or_else(|| "files is required".to_owned())?;
+    let files = files
+        .as_array()
+        .ok_or_else(|| "files must be an array of strings".to_owned())?;
+    if files.is_empty() {
+        return Err("files must name at least one repository path".to_owned());
+    }
+    // Each path is bound as the repository spells it. A path that is not in
+    // the worktree would otherwise fall back to the root manifest and read
+    // like a protected file.
+    files
+        .iter()
+        .map(|item| {
+            let raw = item
+                .as_str()
+                .ok_or_else(|| "files must contain only strings".to_owned())?;
+            let path = crate::operations::repository_path(state.root(), "file", raw)?;
+            if !state.root().join(&path).exists() {
+                return Err(format!("file {path:?} does not exist in the worktree"));
+            }
+            Ok(path)
+        })
+        .collect::<Result<Vec<_>, String>>()
 }
 
 fn unresolved_page(restrictions: Option<&Value>) -> (Value, Option<usize>) {
@@ -111,14 +133,17 @@ fn unresolved_page(restrictions: Option<&Value>) -> (Value, Option<usize>) {
 }
 
 fn selected_files(
-    changed: &[String],
+    changed: &[(String, Option<&'static str>)],
     memberships: &[(String, String)],
     declaration: Option<&Value>,
     build: &crate::operations::build::BuildModel,
 ) -> Vec<Value> {
     changed
         .iter()
-        .map(|file| {
+        .map(|(file, reason)| {
+            if let Some(reason) = reason {
+                return super::changed::unmatched_row(file, reason);
+            }
             let mut declared = declaration
                 .map(|value| crate::operations::architecture::contract::components_for(value, file))
                 .unwrap_or_default()
@@ -147,6 +172,7 @@ fn selected_files(
             // Full build ids stay here until candidate selection has used them.
             json!({
                 "file": file,
+                "in_graph": true,
                 "component": component,
                 "declared_component": unique,
                 "declared_components": declared,
@@ -177,7 +203,10 @@ fn check_candidate(
     let kind = check["kind"].as_str().unwrap_or_default();
     let target = check["target"].as_str();
     let (targets, tasks) = match kind {
-        "cargo_test" => (build.target_ids("test", target, &members), Vec::new()),
+        "cargo_test" => (
+            cargo_test_targets(check, target, &members, build),
+            Vec::new(),
+        ),
         "npm_script" => (
             Vec::new(),
             target.map_or_else(Vec::new, |name| build.task_ids(name, &members)),
@@ -204,6 +233,30 @@ fn check_candidate(
         "failure_effect": check["failure_effect"],
         "recognition": check["recognition"]
     })
+}
+
+/// The targets one `cargo test` builds: its named `--test`, plus every
+/// target of the kinds its flags select (the restriction's `target_kinds`).
+fn cargo_test_targets(
+    check: &Value,
+    named: Option<&str>,
+    members: &[String],
+    build: &crate::operations::build::BuildModel,
+) -> Vec<String> {
+    let mut ids = named.map_or_else(Vec::new, |name| {
+        build.target_ids("test", Some(name), members)
+    });
+    for kind in check["target_kinds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        ids.extend(build.target_ids(kind, None, members));
+    }
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 fn present_membership(build: &crate::operations::build::BuildModel, selected: &mut [Value]) {

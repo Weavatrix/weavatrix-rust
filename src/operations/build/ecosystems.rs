@@ -67,7 +67,7 @@ pub(super) fn npm_member(state: &RepositoryState, manifest: &str, dir: &str) -> 
     let package = read_manifest(state, manifest)
         .as_deref()
         .map_or_else(|| npm_package(""), npm_package);
-    let dependencies = render::npm_dependencies(
+    let dependencies = super::npm::npm_dependencies(
         &state.snapshot().repository,
         manifest,
         &package.dependencies,
@@ -209,13 +209,11 @@ pub(super) fn cargo_member(
         .as_deref()
         .map(cargo_manifest)
         .unwrap_or_default();
-    let dependencies = super::cargo_manifest::resolve_dependencies(
-        &state.snapshot().repository,
-        manifest,
-        dir,
-        &parsed,
-        workspace,
-    );
+    let repository = &state.snapshot().repository;
+    let mut dependencies =
+        super::cargo_manifest::resolve_dependencies(repository, manifest, dir, &parsed, workspace);
+    let targets = render::cargo_targets(repository, &parsed, index, dir, manifest);
+    render::attach_build_script(&targets, &mut dependencies);
     let internal_dependencies = dependencies
         .iter()
         .filter(|dependency| dependency.member.is_some())
@@ -227,7 +225,7 @@ pub(super) fn cargo_member(
         name: parsed.name.clone(),
         path: dir.to_owned(),
         manifest: manifest.to_owned(),
-        targets: render::cargo_targets(&state.snapshot().repository, &parsed, index, dir, manifest),
+        targets,
         modules: Vec::new(),
         tasks: Vec::new(),
         dependencies,

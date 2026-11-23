@@ -10,7 +10,7 @@ use super::model::{Runner, entity_id};
 pub(super) struct NpmPackage {
     pub(super) name: Option<String>,
     pub(super) scripts: Vec<(String, String)>,
-    pub(super) dependencies: Vec<(String, &'static str)>,
+    pub(super) dependencies: Vec<super::npm::NpmDeclaration>,
 }
 
 pub(super) fn npm_package(text: &str) -> NpmPackage {
@@ -31,12 +31,13 @@ pub(super) fn npm_package(text: &str) -> NpmPackage {
         ("peerDependencies", "peerDependencies"),
         ("optionalDependencies", "optionalDependencies"),
     ] {
-        for (name, _) in document[key]
+        for (name, spec) in document[key]
             .as_object()
             .into_iter()
             .flat_map(|object| object.iter())
         {
-            dependencies.push((name.clone(), scope));
+            let spec = spec.as_str().unwrap_or_default().to_owned();
+            dependencies.push((name.clone(), scope, spec));
         }
     }
     NpmPackage {

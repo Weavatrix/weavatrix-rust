@@ -177,7 +177,7 @@ impl BuildModel {
             "EXACT_TARGET_PATH"
         } else if !target_ids.is_empty() {
             "TARGET_SOURCE_FALLBACK"
-        } else if !file.is_empty() {
+        } else if !member_ids.is_empty() {
             "MEMBER_PATH_FALLBACK"
         } else {
             "UNMATCHED"

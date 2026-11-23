@@ -1,7 +1,10 @@
+mod budget;
 mod local;
+mod npm;
 mod output;
 mod recognize;
 mod scenario;
+mod shell;
 use super::action;
 use super::workflow::{self, Job, Step, Workflow};
 use crate::operations::{optional_str, optional_u64};
@@ -28,11 +31,12 @@ pub(super) fn report(
     let mut restrictions = Vec::new();
     let mut workflows = Vec::new();
     let mut unresolved = collection.unresolved;
-    for workflow in collection
+    let selected = collection
         .workflows
         .iter()
         .filter(|workflow| scope.is_none_or(|scope| workflow.path.contains(scope)))
-    {
+        .collect::<Vec<_>>();
+    for workflow in &selected {
         workflows.push(project_workflow(
             workflow,
             &collection.actions,
@@ -48,8 +52,15 @@ pub(super) fn report(
     }
     let total = restrictions.len();
     restrictions.truncate(max);
+    let status = if scope.is_some() && selected.is_empty() {
+        "NOT_FOUND"
+    } else if unresolved.is_empty() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
     let mut result = json!({
-        "status": if unresolved.is_empty() {"COMPLETE"} else {"INCOMPLETE"},
+        "status": status,
         "model": "local declared workflow and literal checker evidence",
         "workflows": workflows,
         "restrictions": restrictions,
@@ -59,21 +70,14 @@ pub(super) fn report(
         "remote_enforcement": "NOT_OBSERVED",
         "execution": "NOT_OBSERVED"
     });
+    if let Some(scope) = scope {
+        output::scope_echo(&mut result, scope, selected.len(), &collection.workflows);
+    }
     super::attach_inventory(state, &collection.inventory, &mut result);
     if args.get("max_results").is_some() {
         page_side_channels(&mut result, max);
     }
-    let budget = crate::operations::token_budget::requested(args)?;
-    crate::operations::token_budget::fit(
-        &mut result,
-        budget,
-        &[
-            "/workflows",
-            "/restrictions",
-            "/unresolved",
-            "/config_inputs/read",
-        ],
-    );
+    budget::apply(&mut result, args)?;
     Ok(result)
 }
 
@@ -116,6 +120,7 @@ fn project_workflow(
                     "detail": found.detail,
                     "target": found.target,
                     "target_resolved": found.target_exists,
+                    "target_kinds": found.target_kinds,
                     "package": found.package,
                     "manifest_path": found.manifest_path,
                     "working_directory": working,
@@ -129,6 +134,7 @@ fn project_workflow(
                     "remote_enforcement": "NOT_OBSERVED"
                 }));
             }
+            shell::step_unknowns(step, &id, unresolved);
             local::inspect_script(&mut local::ScriptInvocation {
                 state: context.state,
                 build: context.build,
@@ -137,25 +143,22 @@ fn project_workflow(
                 step,
                 working,
                 id: &id,
+                scenario: context.scenario,
                 restrictions,
                 unresolved,
             });
-            if let Some(uses) = &step.uses {
-                if uses.starts_with("./") {
-                    local::inspect_action(&mut local::ActionInvocation {
-                        build: context.build,
-                        actions,
-                        workflow,
-                        job,
-                        step,
-                        id: &id,
-                        scenario: context.scenario,
-                        restrictions,
-                        unresolved,
-                    });
-                } else {
-                    unresolved.push(format!("{id}: remote action body not available"));
-                }
+            if step.uses.is_some() {
+                local::inspect_action(&mut local::ActionInvocation {
+                    build: context.build,
+                    actions,
+                    workflow,
+                    job,
+                    step,
+                    id: &id,
+                    scenario: context.scenario,
+                    restrictions,
+                    unresolved,
+                });
             }
             steps.push(step_summary(step, working));
         }
