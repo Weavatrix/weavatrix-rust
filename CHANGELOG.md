@@ -287,6 +287,15 @@
   never-read `client_names`, `client_wrappers`, `auto_discover_wrappers`,
   `max_impact_depth`, `max_affected_files` and `top_n` are retired, and
   `runtime_config` is refused in favour of `runtime_evidence_files`.
+- n8n_context always lists consumers, whatever the `task` wording, and a
+  workflow or its Execute Workflow trigger lists the Execute Workflow and
+  error-workflow nodes of other workflows that call it. Exactly
+  `max_related` rows is no longer a cut, `bounds.found` counts the rows
+  before the cut, and dependency and consumer rows are one per relation,
+  target and evidence span: an expression read points at its own line and
+  carries its `detail` (`first`, `linked-item`). A label resolves among n8n
+  nodes only, so a Dify node or code symbol with the same title is never
+  selected.
 
 ## 2.17.17 - 2026-11-13
 

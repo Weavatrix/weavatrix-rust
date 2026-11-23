@@ -413,7 +413,7 @@ These are the descriptions the MCP `tools/list` response returns. Every call may
 
 **`n8n_trace`.** Upstream and downstream n8n port flow, output dependencies, and static subworkflow links for one node; label is required. No match returns state EMPTY, reason no matching node, and items []; an ambiguous label is an error that lists ids. depth and `max_nodes` (1 to 500) bound the walk; cursor continues from `page.next_cursor`. Unproved expression sites stay explicit gaps. Secrets stay off the graph.
 
-**`n8n_context`.** Bounded n8n context for one node: proved dependencies, expression sites, and the unknowns that remain; label is required. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24). Static export structure, not a workflow run. Consumers are listed only when task names an impact, change, rename, remove, delete or consumer goal.
+**`n8n_context`.** Bounded n8n context for one node or workflow: proved dependencies, expression sites, consumers (including Execute Workflow callers in other workflows), and the unknowns that remain; label is required and resolves among n8n nodes only. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24) per section. Static export structure, not a workflow run.
 
 **`dify_inventory`.** List Dify apps, nodes, modes, and analysis bounds from exported YAML already in the repository. path is an optional file or path fragment and can match tests/fixtures. `max_results` is 1 to 500 (default 200). An empty list means nothing matched. Dify is not called and no app runs.
 

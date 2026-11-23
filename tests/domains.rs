@@ -21,6 +21,8 @@ mod dify_apps;
 mod dify_variables;
 #[path = "domains/n8n_array_documents.rs"]
 mod n8n_array_documents;
+#[path = "domains/n8n_context/mod.rs"]
+mod n8n_context;
 #[path = "domains/n8n_expressions.rs"]
 mod n8n_expressions;
 #[path = "domains/n8n_limits.rs"]

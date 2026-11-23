@@ -281,7 +281,8 @@ They are not MCP tools. The engine does not call an embedding service.
 - `n8n_inventory`: exported workflows, nodes, completeness, and coverage.
 - `n8n_trace`: bounded `flows_to`, `depends_on_output`, `handles_error_with`,
   and `calls_workflow` walks with a 100-node page and cursor.
-- `n8n_context`: selected node or workflow dependencies, expressions, and
+- `n8n_context`: selected node or workflow dependencies, expressions,
+  consumers (including Execute Workflow callers in other workflows), and
   explicit runtime gaps.
 
 n8n is recognized after JSON parse. Same display names in different workflow
