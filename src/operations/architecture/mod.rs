@@ -1,6 +1,7 @@
 mod budgets;
 mod capabilities;
 pub(crate) mod contract;
+mod exceptions;
 mod observed;
 mod path_pattern;
 mod policy_diagnostics;
@@ -12,7 +13,7 @@ pub(in crate::operations) mod source_metrics;
 mod verdict;
 
 use crate::engine::RepositoryState;
-use crate::operations::{arg_str, optional_str};
+use crate::operations::{arg_str, optional_bool, optional_str};
 use blazingly_json::{Value, json};
 pub use verdict::verify;
 
@@ -35,6 +36,7 @@ pub fn contract(state: &RepositoryState, args: &Value) -> Result<Value, String> 
         Some(value) => json!({
             "state": "CONFIGURED",
             "source": ".weavatrix/architecture.json",
+            "contract_diagnostics": review(state, &value),
             "contract": value
         }),
         None if arg_str(args, "action").ok() == Some("preview") => json!({
@@ -50,6 +52,16 @@ pub fn contract(state: &RepositoryState, args: &Value) -> Result<Value, String> 
         ),
     };
     Ok(observed::attach(state, report))
+}
+
+/// What keeps a loaded contract from being enforced, without evaluating it.
+fn review(state: &RepositoryState, value: &Value) -> Vec<Value> {
+    match verdict::validate(value) {
+        Ok(()) => contract::diagnostics(state, value),
+        Err(message) => {
+            vec![json!({"code": "invalid_contract", "severity": "error", "message": message})]
+        }
+    }
 }
 
 pub fn inventory(state: &RepositoryState, args: &Value) -> Result<Value, String> {
@@ -106,7 +118,12 @@ pub fn prepare(state: &RepositoryState, args: &Value) -> Result<Value, String> {
 pub fn verify_capabilities(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let limit = crate::operations::optional_u64(args, "max_results")?
         .unwrap_or(capabilities::DEFAULT_MAX_RESULTS);
+    // Flags of the wrong type are refused rather than read as false.
+    optional_bool(args, "include_tests")?;
+    optional_bool(args, "include_classified")?;
     let Some(value) = contract::load_optional(state)? else {
+        let unclaimed = capabilities::verify(state, &json!({}), args).unmapped;
+        let (unmapped, unmapped_total) = capabilities::trimmed(unclaimed, limit);
         let (starter, total) = capabilities::trimmed(capabilities::starter(state, args), limit);
         return Ok(json!({
             "state": "NOT_CONFIGURED",
@@ -114,8 +131,8 @@ pub fn verify_capabilities(state: &RepositoryState, args: &Value) -> Result<Valu
             "served": [],
             "drifted": [],
             "orphaned": [],
-            "unmapped": [],
-            "unmapped_total": total,
+            "unmapped": unmapped,
+            "unmapped_total": unmapped_total,
             "starter": {"capabilities": starter, "capabilities_total": total},
             "remediation": contract::remediation(),
             "write": "NONE"
@@ -158,84 +175,9 @@ pub fn verify_capabilities(state: &RepositoryState, args: &Value) -> Result<Valu
 }
 
 pub fn explain(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let value = match configured_contract(
-        state,
-        "Create and verify an architecture contract before explaining violations.",
-    )? {
-        LoadedContract::Configured(value) => value,
-        LoadedContract::NotConfigured(response) => return Ok(response),
-    };
-    let fingerprint = arg_str(args, "fingerprint")?;
-    let Some(violation) = active_violation(state, &value, fingerprint)? else {
-        return Ok(json!({
-            "state": "NOT_FOUND",
-            "fingerprint": fingerprint,
-            "reason": "the fingerprint is not an active architecture violation"
-        }));
-    };
-    Ok(
-        json!({"state": "EXPLAINED", "fingerprint": fingerprint, "violation": contract::brief(&violation), "contract": ".weavatrix/architecture.json"}),
-    )
+    verdict::explain(state, args)
 }
 
 pub fn propose_exception(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let value = match configured_contract(
-        state,
-        "Create and verify an architecture contract before proposing exceptions.",
-    )? {
-        LoadedContract::Configured(value) => value,
-        LoadedContract::NotConfigured(response) => return Ok(response),
-    };
-    let fingerprint = arg_str(args, "fingerprint")?;
-    let reason = arg_str(args, "reason")?;
-    let Some(violation) = active_violation(state, &value, fingerprint)? else {
-        return Ok(json!({
-            "state": "NOT_FOUND",
-            "fingerprint": fingerprint,
-            "reason": "only an active architecture violation can be proposed as an exception"
-        }));
-    };
-    Ok(json!({
-        "state": "PROPOSAL_ONLY",
-        "proposal": {
-            "fingerprint": fingerprint,
-            "reason": reason,
-            "expires": args.get("expires"),
-            "violation": contract::brief(&violation)
-        },
-        "write": "NONE"
-    }))
-}
-
-fn all_violations(state: &RepositoryState, value: &Value) -> Result<Vec<Value>, String> {
-    let mut violations = rules::dependency_violations(state, value);
-    violations.extend(budgets::violations(state, value)?);
-    violations.sort_by(|left, right| {
-        left["fingerprint"]
-            .as_str()
-            .cmp(&right["fingerprint"].as_str())
-    });
-    Ok(violations)
-}
-
-fn active_violation(
-    state: &RepositoryState,
-    value: &Value,
-    fingerprint: &str,
-) -> Result<Option<Value>, String> {
-    Ok(all_violations(state, value)?
-        .into_iter()
-        .find(|item| item["fingerprint"] == fingerprint))
-}
-
-enum LoadedContract {
-    Configured(Value),
-    NotConfigured(Value),
-}
-
-fn configured_contract(state: &RepositoryState, reason: &str) -> Result<LoadedContract, String> {
-    Ok(match contract::load_optional(state)? {
-        Some(value) => LoadedContract::Configured(value),
-        None => LoadedContract::NotConfigured(contract::not_configured(state, reason)),
-    })
+    verdict::propose_exception(state, args)
 }

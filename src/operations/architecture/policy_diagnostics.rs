@@ -1,4 +1,4 @@
-use super::contract::{component_for, list_contains};
+use super::contract::{component_for, list_contains, rule_stub};
 use super::rules::stable_hash;
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
@@ -30,7 +30,7 @@ pub(super) fn violations(state: &RepositoryState, contract: &Value) -> Vec<Value
                 json!({
                     "fingerprint": fingerprint,
                     "category": "dependency",
-                    "rule": rule,
+                    "rule": rule_stub(rule),
                     "source": {
                         "file": span.file,
                         "component": component

@@ -47,7 +47,7 @@ pub(super) struct Evidence {
 
 pub(super) fn gather(engine: &mut Weavatrix) -> Result<Evidence, String> {
     let stats = section(engine, "graph_stats", &json!({}))?;
-    let architecture = section(engine, "verify_architecture", &json!({}))?;
+    let architecture = section(engine, "verify_architecture", &json!({"max_results": 0}))?;
     let (module_map, depth) = grouped_modules(engine)?;
     let hubs = section(engine, "god_nodes", &json!({"top_n": MAX_ROWS}))?;
     let hot = section(engine, "hot_path_review", &json!({"top_n": MAX_ROWS}))?;

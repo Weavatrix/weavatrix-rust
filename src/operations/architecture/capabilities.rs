@@ -171,13 +171,23 @@ pub(super) fn starter(state: &RepositoryState, args: &Value) -> Vec<Value> {
         .into_iter()
         .map(|(endpoint, files)| {
             json!({
-                "id": endpoint.to_ascii_lowercase().replace([' ', '/'], "."),
+                "id": starter_id(&endpoint),
                 "name": endpoint,
                 "endpoints": [&endpoint],
                 "files": as_array(&files)
             })
         })
         .collect()
+}
+
+/// `GET /users/:id` becomes `get.users.:id`: one dot per separator run.
+fn starter_id(endpoint: &str) -> String {
+    endpoint
+        .to_ascii_lowercase()
+        .split([' ', '/'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// Endpoint label to the files that declare it. An endpoint node carries no

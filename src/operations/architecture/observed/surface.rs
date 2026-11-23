@@ -1,6 +1,7 @@
 //! Code no pattern covers, and style smells that are not pattern gaps.
 
 use super::super::scan::Index;
+use crate::operations::architecture::contract::is_code;
 use blazingly_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,10 +140,20 @@ fn late_imports(index: &Index) -> Vec<String> {
     paths
 }
 
+/// A script module that names a function after exporting re-implements the
+/// module system. Only JavaScript and TypeScript have that smell: a Rust
+/// `fn export` is an ordinary verb.
 fn named_exports(index: &Index) -> Vec<String> {
     let mut paths = Vec::new();
     for hit in &index.symbols {
         if !matches!(hit.kind.as_str(), "function" | "method") || !says_export(&hit.label) {
+            continue;
+        }
+        let script = index
+            .files
+            .get(&hit.path)
+            .is_some_and(|file| matches!(file.language.as_str(), "javascript" | "typescript"));
+        if !script {
             continue;
         }
         if paths.iter().any(|found| found == &hit.path) || paths.len() == 4 {
@@ -178,11 +189,13 @@ fn pieces(token: &str) -> Vec<String> {
     words
 }
 
+/// Long source files. Data, configuration and documentation files are not
+/// code, however long they are.
 fn oversized(index: &Index) -> Vec<String> {
     index
         .files
         .iter()
-        .filter(|(_, file)| file.lines > 300)
+        .filter(|(_, file)| file.lines > 300 && is_code(&file.language))
         .map(|(path, _)| path.clone())
         .take(4)
         .collect()

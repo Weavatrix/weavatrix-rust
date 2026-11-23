@@ -59,18 +59,31 @@ struct Fact {
 
 pub(super) fn build(state: &RepositoryState) -> Index {
     let facts = facts(state);
+    // The YAML adapter tags every YAML file `kubernetes`; only a file that
+    // yielded a resource is one. A workflow or a Dify app is plain YAML.
+    let manifests = facts
+        .values()
+        .filter(|fact| fact.kind == "kubernetes_resource")
+        .map(|fact| fact.path.as_str())
+        .collect::<BTreeSet<_>>();
     let mut index = Index::default();
     for fact in facts.values() {
         if fact.kind == "file" {
             remember(&mut index.segments, &fact.path);
             remember_directories(&mut index.directories, &fact.path);
-            if !fact.language.is_empty() {
-                index.languages.insert(fact.language.clone());
+            let language =
+                if fact.language == "kubernetes" && !manifests.contains(fact.path.as_str()) {
+                    "yaml"
+                } else {
+                    fact.language.as_str()
+                };
+            if !language.is_empty() {
+                index.languages.insert(language.to_owned());
             }
             index.files.insert(
                 fact.path.clone(),
                 SourceFile {
-                    language: fact.language.clone(),
+                    language: language.to_owned(),
                     lines: file_lines(state, &fact.path),
                 },
             );

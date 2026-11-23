@@ -4,6 +4,7 @@ use super::rules::{self};
 use super::{cues, infer, scan, shape};
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
+use std::collections::BTreeSet;
 
 const STYLE_PATTERNS: &[&str] = &[
     "mvc",
@@ -40,7 +41,7 @@ pub(super) fn report(state: &RepositoryState, hypotheses: &mut [Value], complete
     let idiom = rules::languages::matched(&index.languages, &index.segments, &index.directories);
     let (uncontrolled, sample) = super::names::surface::uncovered(&index, &found);
     let smells = super::names::surface::smells(&index);
-    let architecture = architecture(hypotheses, &found, idiom);
+    let architecture = architecture(hypotheses, &found, idiom, &index.directories);
     let verdict = health(&architecture, &found, &pain, &smells, uncontrolled, &sample);
     let languages = index.languages.iter().cloned().collect::<Vec<_>>();
     object.insert("languages".to_owned(), json!(languages));
@@ -61,14 +62,19 @@ fn catalog() -> Value {
     json!(names)
 }
 
-fn architecture(hypotheses: &[Value], patterns: &[Value], idiom: Option<&str>) -> Value {
+fn architecture(
+    hypotheses: &[Value],
+    patterns: &[Value],
+    idiom: Option<&str>,
+    directories: &BTreeSet<String>,
+) -> Value {
     let winner = pick(hypotheses);
     let pattern_style = if winner.is_some() {
         None
     } else if let Some(name) = idiom {
         Some((name, rules::PATTERN_CANDIDATE))
     } else {
-        style_pattern(patterns)
+        style_pattern(patterns, directories)
     };
     let mut value = json!({});
     let Some(object) = value.as_object_mut() else {
@@ -168,13 +174,29 @@ fn closure() -> Value {
     json!(rows)
 }
 
-fn style_pattern(patterns: &[Value]) -> Option<(&str, &str)> {
+/// A style-level pattern names the repository only when it is proved or a
+/// directory carries its name. One file named `plugin.rs` can nominate the
+/// plugin pattern row; it does not make the repository a plugin architecture.
+fn style_pattern<'a>(
+    patterns: &'a [Value],
+    directories: &BTreeSet<String>,
+) -> Option<(&'a str, &'a str)> {
     for name in STYLE_PATTERNS {
         let Some(item) = patterns.iter().find(|item| item["name"] == *name) else {
             continue;
         };
         let status = item["status"].as_str()?;
-        if status == rules::PATTERN_SUPPORTED || status == rules::PATTERN_CANDIDATE {
+        let directory = item["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|row| {
+                matches!(row["cue"].as_str(), Some("segment" | "every"))
+                    && row["match"]
+                        .as_str()
+                        .is_some_and(|name| directories.contains(&name.to_ascii_lowercase()))
+            });
+        if status == rules::PATTERN_SUPPORTED || (status == rules::PATTERN_CANDIDATE && directory) {
             return Some((*name, status));
         }
     }

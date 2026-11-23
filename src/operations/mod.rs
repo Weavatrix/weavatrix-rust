@@ -249,7 +249,7 @@ fn dispatch(weavatrix: &mut Weavatrix, name: &str, arguments: &Value) -> Result<
         "ci_protection" => ci::protection(state, arguments),
         "explain_restriction" => ci::explain(state, arguments),
         "prepare_change" => architecture::prepare(state, arguments),
-        "verify_architecture" => architecture::verify(state),
+        "verify_architecture" => architecture::verify(state, arguments),
         "verify_capabilities" => architecture::verify_capabilities(state, arguments),
         "explain_architecture_violation" => architecture::explain(state, arguments),
         "propose_architecture_exception" => architecture::propose_exception(state, arguments),

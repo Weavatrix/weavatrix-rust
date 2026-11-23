@@ -10,7 +10,7 @@ mod window;
 
 use blazingly_json::{Value, json};
 use build::{brief_runners, slim_workspaces};
-pub(super) use window::close;
+pub(super) use window::fit;
 
 /// Slices every list to the page at `offset`, shortens the rows unless
 /// `full_rows`, and leaves the unpaged hypotheses to the first page.

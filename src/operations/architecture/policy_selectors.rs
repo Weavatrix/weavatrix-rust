@@ -8,6 +8,7 @@
 //! `$1`..`$9`, and anything the engine cannot evaluate rejects the contract
 //! instead of silently selecting nothing.
 
+use super::contract::{present_edge, present_node, rule_stub};
 use super::path_pattern::PathPattern;
 use super::policy_templates::{Target, TargetCache, TargetSelector};
 use super::rules::{rule_selects_edge, stable_hash};
@@ -229,10 +230,11 @@ pub(super) fn violations(state: &RepositoryState, value: &Value) -> Vec<Value> {
             output.push(json!({
                 "fingerprint": fingerprint,
                 "category": "dependency",
-                "rule": rule,
-                "source": source,
-                "target": target,
-                "edge": edge
+                "rule": rule_stub(rule),
+                "source": present_node(source),
+                "target": present_node(target),
+                "edge": present_edge(edge),
+                "evidence": {"kind": "path_selected_dependency"}
             }));
         }
     }

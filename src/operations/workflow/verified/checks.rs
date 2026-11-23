@@ -60,7 +60,7 @@ fn architecture(
     if files.is_empty() {
         Ok(json!({"state": "NOT_APPLICABLE", "reason": "no changed files"}))
     } else if phase == "verify" {
-        crate::operations::architecture::verify(state)
+        crate::operations::architecture::verify(state, &json!({"max_results": 0}))
     } else {
         Ok(json!({
             "state": "PLANNED",

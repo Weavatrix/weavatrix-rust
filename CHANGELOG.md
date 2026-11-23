@@ -226,6 +226,24 @@
   every link form (`-.->`, `==>`, `~~~`, `o`/`x` heads, inline text), and a
   non-flowchart diagram keeps its own kind. Dify reads selectors on every
   node type and assigner writes; YAML flow collections are parsed.
+- Architecture contracts are normalised and shape-checked on load: component
+  paths lose `./`, `\`, repeated and trailing `/`; a rule with empty `kinds`,
+  `from` written as a string or an undeclared component is refused instead
+  of selecting nothing. `contract_diagnostics` (on get_architecture_contract
+  and verify_architecture) name a component that selects no file and an
+  unread top-level section; an error row keeps the verdict from passing.
+  `enforcement: strict` blocks baselined fingerprints too. An exception past
+  its `expires` date, switched off or malformed is listed in
+  `exceptions_ignored`, and one matching no violation in `exceptions_stale`.
+  verify_architecture takes `max_results` (default 50, 0 for all) and adds
+  `_total` and `truncated`; a candidate preview normalises the candidate and
+  carries the same diagnostics. explain_architecture_violation and
+  propose_architecture_exception read the verdict's own buckets (`bucket`,
+  `blocking`, `notes`, `ALREADY_EXCEPTED`), name a verify_capabilities
+  fingerprint, and refuse an empty reason or a malformed `expires`.
+  verify_capabilities lists unmapped endpoints without a contract. The
+  starter and architecture_inventory count only code: data files, a lone
+  `plugin` file and non-resource YAML no longer name a style or a role.
 
 ## 2.17.17 - 2026-11-13
 

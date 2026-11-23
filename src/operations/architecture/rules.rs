@@ -1,4 +1,4 @@
-use super::contract::{component_for, list_contains};
+use super::contract::{component_for, list_contains, present_edge, present_node, rule_stub};
 use super::policy_diagnostics;
 use super::policy_reachability;
 use super::policy_selectors;
@@ -205,28 +205,28 @@ fn direct_violation(
     from: &str,
     to: Option<&str>,
 ) -> Value {
-    if rule["action"] == "allow_only" {
-        return json!({
-            "fingerprint": fingerprint,
-            "category": "dependency",
-            "rule": {"id": rule["id"], "action": rule["action"], "severity": rule.get("severity").cloned().unwrap_or(Value::Null)},
-            "source": present_node(source),
-            "target": present_node(target),
-            "edge": present_edge(edge),
-            "evidence": {
-                "kind": "dependency_outside_allow_list",
-                "source_component": from,
-                "target_component": to.unwrap_or("(unmapped)"),
-                "allowed_components": rule["to"]
-            }
-        });
-    }
+    let evidence = if rule["action"] == "allow_only" {
+        json!({
+            "kind": "dependency_outside_allow_list",
+            "source_component": from,
+            "target_component": to.unwrap_or("(unmapped)"),
+            "allowed_components": rule["to"]
+        })
+    } else {
+        json!({
+            "kind": "forbidden_dependency",
+            "source_component": from,
+            "target_component": to
+        })
+    };
     json!({
         "fingerprint": fingerprint,
-        "rule": {"id": rule["id"], "action": rule["action"], "severity": rule.get("severity").cloned().unwrap_or(Value::Null)},
+        "category": "dependency",
+        "rule": rule_stub(rule),
         "source": present_node(source),
         "target": present_node(target),
-        "edge": present_edge(edge)
+        "edge": present_edge(edge),
+        "evidence": evidence
     })
 }
 
@@ -277,21 +277,4 @@ fn matching_rules<'contract>(
         })
         .filter(|rule| rule_selects_edge(rule, edge))
         .collect()
-}
-
-fn present_node(node: &weavatrix_graph::Node) -> Value {
-    let mut value = crate::operations::graph::compact_node(node);
-    if let Some(object) = value.as_object_mut() {
-        object.remove("span");
-    }
-    value
-}
-
-fn present_edge(edge: &weavatrix_graph::Edge) -> Value {
-    let mut value = crate::operations::graph::compact_edge(edge);
-    if let Some(object) = value.as_object_mut() {
-        object.remove("source");
-        object.remove("target");
-    }
-    value
 }

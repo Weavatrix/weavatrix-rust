@@ -23,7 +23,20 @@ pub(super) fn validate(value: &Value) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    let unsupported = budgets
+        .keys()
+        .filter(|key| !BUDGET_KEYS.contains(&key.as_str()))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    if unsupported.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "architecture budgets this engine cannot evaluate: {}. Supported budgets are {}; \
+         an unsupported budget is rejected instead of ignored.",
+        unsupported.join(", "),
+        BUDGET_KEYS.join(", ")
+    ))
 }
 
 pub(super) fn violations(state: &RepositoryState, value: &Value) -> Result<Vec<Value>, String> {
@@ -140,6 +153,7 @@ fn insert(
             "rule": {
                 "id": rule_id,
                 "action": "limit",
+                "severity": "error",
                 "maximum": maximum
             },
             "evidence": evidence

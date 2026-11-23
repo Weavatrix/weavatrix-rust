@@ -145,6 +145,7 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "token_budget",
         ]),
         "prepare_change" => Some(&["intent"]),
+        "verify_architecture" => Some(&["max_results"]),
         "verify_capabilities" => Some(&["max_results", "include_tests", "include_classified"]),
         _ => None,
     }

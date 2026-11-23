@@ -59,13 +59,18 @@ pub(super) fn analyze(
         complete,
     };
     for component in components {
-        context
-            .roles
-            .insert(component.id.clone(), role(&component.path));
+        // A folder of data files named `models` or `interfaces` plays no role.
+        let source = component.files.iter().any(|file| is_source(file));
+        let played = if source {
+            role(&component.path)
+        } else {
+            Role::Other
+        };
+        context.roles.insert(component.id.clone(), played);
         context
             .paths
             .insert(component.id.clone(), component.path.clone());
-        if component.files.iter().any(|file| is_source(file)) && !component.path.is_empty() {
+        if source && !component.path.is_empty() {
             context.source_dirs.insert(component.path.clone());
         }
         if component.files.iter().any(|file| is_module_marker(file))
@@ -195,7 +200,16 @@ fn role(path: &str) -> Role {
     } else if segments.iter().any(|part| {
         matches!(
             *part,
-            "api" | "http" | "cli" | "handlers" | "handler" | "cmd" | "routes" | "server"
+            "api"
+                | "http"
+                | "cli"
+                | "handlers"
+                | "handler"
+                | "cmd"
+                | "routes"
+                | "router"
+                | "routers"
+                | "server"
         )
     }) {
         Role::Entry

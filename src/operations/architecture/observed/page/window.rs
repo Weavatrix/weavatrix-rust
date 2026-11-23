@@ -19,6 +19,19 @@ const LISTS: &[&str] = &[
     "/cycles/dag_generations",
 ];
 
+/// Lists `token_budget` may trim, in the order it trims them.
+const TRIMMED: &[&str] = &[
+    "/edges",
+    "/internal_connectivity",
+    "/cycles/cyclic_scc",
+    "/cycles/condensation_edge_list",
+    "/cycles/condensation_components",
+    "/cycles/dag_generations",
+    "/components",
+    "/packages",
+    "/build_topology/workspaces",
+];
+
 /// The page offset and, per list, how many rows the analysis produced.
 pub(in super::super) struct Window {
     offset: usize,
@@ -57,6 +70,69 @@ fn slice(report: &mut Value, pointer: &str, offset: usize, max: usize) -> Option
         .entry(format!("{key}_total"))
         .or_insert_with(|| json!(produced));
     Some(produced)
+}
+
+/// Trims the page to `budget` and closes it. Following `next_edge_cursor`
+/// always makes progress: a first page whose hypotheses leave no room for a
+/// row drops them (`budget_omitted_sections`), and a page that still would
+/// not advance keeps the first row of every list the budget emptied.
+pub(in super::super) fn fit(report: &mut Value, window: &Window, budget: Option<usize>) {
+    // Closed before the budget too, so the trim measures the page counters.
+    close(report, window);
+    let untrimmed = budget.map(|_| report.clone());
+    crate::operations::token_budget::fit(report, budget, TRIMMED);
+    close(report, window);
+    let Some(untrimmed) = untrimmed else {
+        return;
+    };
+    if stalled(report, window) && untrimmed.get("architecture_hypotheses").is_some() {
+        let mut retry = untrimmed.clone();
+        if let Some(object) = retry.as_object_mut() {
+            object.remove("architecture_hypotheses");
+            object.insert(
+                "budget_omitted_sections".to_owned(),
+                json!(["architecture_hypotheses"]),
+            );
+        }
+        crate::operations::token_budget::fit(&mut retry, budget, TRIMMED);
+        close(&mut retry, window);
+        *report = retry;
+    }
+    if !stalled(report, window) {
+        return;
+    }
+    let mut restored = 0_u64;
+    for pointer in TRIMMED {
+        let Some(first) = untrimmed
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.first())
+        else {
+            continue;
+        };
+        if let Some(rows) = report.pointer_mut(pointer).and_then(Value::as_array_mut)
+            && rows.is_empty()
+        {
+            rows.push(first.clone());
+            restored += 1;
+        }
+    }
+    if let Some(dropped) = report
+        .pointer("/token_budget/dropped_items")
+        .and_then(Value::as_u64)
+    {
+        report["token_budget"]["dropped_items"] = json!(dropped.saturating_sub(restored));
+    }
+    close(report, window);
+}
+
+/// Whether the cursor this page hands out points back at the page itself.
+fn stalled(report: &Value, window: &Window) -> bool {
+    report["next_edge_cursor"]
+        .as_str()
+        .and_then(|cursor| cursor.rsplit_once(':'))
+        .and_then(|(_, next)| next.parse::<usize>().ok())
+        == Some(window.offset)
 }
 
 /// Runs after the token budget: names the lists that continue past this page,

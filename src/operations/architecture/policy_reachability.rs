@@ -1,4 +1,4 @@
-use super::contract::{component_for, list_contains};
+use super::contract::{component_for, list_contains, rule_stub};
 use super::rules::{rule_selects_edge, stable_hash};
 use crate::engine::RepositoryState;
 use crate::operations::node_path;
@@ -56,7 +56,7 @@ fn required_violations(
             json!({
                 "fingerprint": fingerprint,
                 "category": "requirement",
-                "rule": rule,
+                "rule": rule_stub(rule),
                 "source": {"file": source_file, "component": component},
                 "evidence": {
                     "kind": "missing_required_dependency",
@@ -99,7 +99,7 @@ fn forbidden_violations(
             json!({
                 "fingerprint": fingerprint,
                 "category": "dependency",
-                "rule": rule,
+                "rule": rule_stub(rule),
                 "source": {"file": source_file, "component": source_component},
                 "target": {"file": target_file, "component": target_component},
                 "evidence": {

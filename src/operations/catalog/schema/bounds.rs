@@ -99,6 +99,17 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "default": 100,
             "description": "recent_requests rows, newest first. recent_requests_total counts the retained log"
         })),
-        _ => None,
+        _ => verdict_bound(tool, name),
     }
+}
+
+fn verdict_bound(tool: &str, name: &str) -> Option<Value> {
+    (tool == "verify_architecture" && name == "max_results").then(|| {
+        json!({
+            "type": "integer",
+            "minimum": 0,
+            "default": 50,
+            "description": "Rows kept in each verdict list beside its _total; 0 returns every row"
+        })
+    })
 }

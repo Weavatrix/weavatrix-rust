@@ -1,13 +1,22 @@
-//! Cross-repository service graph. Absent unless `repositories` is set.
+//! Cross-repository service graph. Absent unless `repositories` is set. The
+//! active repository is the first node unless the list already names it or
+//! already holds the maximum of eight.
 
+use crate::engine::RepositoryState;
 use crate::operations::health::ServiceRepo;
 use blazingly_json::{Value, json};
 
-pub(super) fn attach(report: &mut Value, args: &Value) -> Result<(), String> {
+pub(super) fn attach(
+    state: &RepositoryState,
+    report: &mut Value,
+    args: &Value,
+) -> Result<(), String> {
     let Some(listed) = args.get("repositories").filter(|value| !value.is_null()) else {
         return Ok(());
     };
-    let services = review(listed)?;
+    let (listed, active) = with_active(state, listed);
+    let mut services = review(&listed)?;
+    services["active_repository_included"] = json!(active);
     let Some(detection) = report
         .get_mut("architecture_hypotheses")
         .and_then(Value::as_object_mut)
@@ -18,6 +27,30 @@ pub(super) fn attach(report: &mut Value, args: &Value) -> Result<(), String> {
     };
     detection.insert("services".to_owned(), services);
     Ok(())
+}
+
+/// The listed repositories with the active one in front when there is room.
+/// The flag says whether the active repository is one of the nodes.
+fn with_active(state: &RepositoryState, listed: &Value) -> (Value, bool) {
+    let Some(items) = listed.as_array() else {
+        return (listed.clone(), false);
+    };
+    let active = std::fs::canonicalize(state.root()).ok();
+    let named = items.iter().any(|item| {
+        let path = item
+            .as_str()
+            .or_else(|| item.get("path").and_then(Value::as_str));
+        path.and_then(|path| std::fs::canonicalize(path).ok()) == active && active.is_some()
+    });
+    if named || active.is_none() {
+        return (listed.clone(), named);
+    }
+    if items.is_empty() || items.len() >= 8 {
+        return (listed.clone(), false);
+    }
+    let mut extended = vec![json!(state.root().to_string_lossy())];
+    extended.extend(items.iter().cloned());
+    (json!(extended), true)
 }
 
 fn review(listed: &Value) -> Result<Value, String> {
@@ -32,7 +65,7 @@ fn review(listed: &Value) -> Result<Value, String> {
 fn node(repo: &ServiceRepo) -> Result<Value, String> {
     let engine = crate::Weavatrix::open(&repo.root).map_err(|error| error.to_string())?;
     // The unabridged detection: a digest would hide the gap rows.
-    let report = super::facts(engine.state(), None)?;
+    let report = super::unpaged(engine.state())?;
     let detection = &report["architecture_hypotheses"]["detection"];
     let mut value = json!({"name": &repo.name});
     let Some(object) = value.as_object_mut() else {

@@ -14,21 +14,29 @@ mod topology;
 
 use crate::engine::RepositoryState;
 use crate::model::digest::sha3_256;
-use crate::operations::{optional_str, optional_u64, reject_unknown_arguments};
+use crate::operations::{optional_str, reject_unknown_arguments};
 use blazingly_json::{Value, json};
 
+/// Attaches the same summary view `architecture_inventory` returns by default.
 pub(super) fn attach(state: &RepositoryState, mut report: Value) -> Value {
     if let Some(object) = report.as_object_mut() {
         object.insert(
             "observed".to_owned(),
-            summary::from_full(&facts(state, None).expect("unpaginated projection")),
+            summary::from_full(&unpaged(state).expect("unpaginated projection")),
         );
     }
     report
 }
 
+/// Every row of the projection: the input of every summary view.
+fn unpaged(state: &RepositoryState) -> Result<Value, String> {
+    facts(state, (usize::MAX, None))
+}
+
 /// Rows per list on a `detail: "full"` page when `max_results` is omitted.
 const FULL_PAGE: u64 = 50;
+/// The most rows per list one page carries.
+const MAX_PAGE: u64 = 500;
 
 pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     reject_unknown_arguments(
@@ -54,8 +62,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         if paging {
             return Err("summary does not page edges; use detail=full".to_owned());
         }
-        let full = facts(state, Some((usize::MAX, None)))?;
-        let mut report = summary::from_full(&full);
+        let mut report = summary::from_full(&unpaged(state)?);
         let budget = crate::operations::token_budget::requested(args)?;
         crate::operations::token_budget::fit(
             &mut report,
@@ -74,7 +81,7 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
         {
             report["status"] = json!("INCOMPLETE");
         }
-        services::attach(&mut report, args)?;
+        services::attach(state, &mut report, args)?;
         return Ok(report);
     }
     full_page(state, args)
@@ -83,48 +90,33 @@ pub(super) fn report(state: &RepositoryState, args: &Value) -> Result<Value, Str
 /// Every full answer is a page: each list is a window at the cursor offset and
 /// states its total; `edge_cursor` continues every list, not only the edges.
 fn full_page(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let max = optional_u64(args, "max_results")?
-        .unwrap_or(FULL_PAGE)
-        .min(500) as usize;
-    if max == 0 {
-        return Err("max_results must be at least 1".to_owned());
-    }
+    let max = match args.get("max_results") {
+        None => FULL_PAGE,
+        Some(value) => value
+            .as_u64()
+            .filter(|max| (1..=MAX_PAGE).contains(max))
+            .ok_or_else(|| format!("max_results must be an integer from 1 to {MAX_PAGE}"))?,
+    };
+    let max = usize::try_from(max).unwrap_or(usize::MAX);
     let rows = optional_str(args, "response_detail")?.unwrap_or("compact");
     if !matches!(rows, "compact" | "full") {
         return Err("response_detail must be compact or full".to_owned());
     }
     let cursor = optional_str(args, "edge_cursor")?;
-    let mut report = facts(state, Some((max, cursor)))?;
+    let mut report = facts(state, (max, cursor))?;
     let offset = usize::try_from(report["edge_offset"].as_u64().unwrap_or(0)).unwrap_or(0);
     let window = page::apply(&mut report, max, offset, rows == "full")?;
     report["detail"] = json!("full");
     report["response_detail"] = json!(rows);
-    // Closed before the budget too, so the trim measures the page counters.
-    page::close(&mut report, &window);
     let budget = crate::operations::token_budget::requested(args)?;
-    crate::operations::token_budget::fit(
-        &mut report,
-        budget,
-        &[
-            "/edges",
-            "/internal_connectivity",
-            "/cycles/cyclic_scc",
-            "/cycles/condensation_edge_list",
-            "/cycles/condensation_components",
-            "/cycles/dag_generations",
-            "/components",
-            "/packages",
-            "/build_topology/workspaces",
-        ],
-    );
-    page::close(&mut report, &window);
+    page::fit(&mut report, &window, budget);
     if report["token_budget"]["dropped_items"]
         .as_u64()
         .is_some_and(|dropped| dropped > 0)
     {
         report["status"] = json!("INCOMPLETE");
     }
-    services::attach(&mut report, args)?;
+    services::attach(state, &mut report, args)?;
     Ok(report)
 }
 
@@ -135,7 +127,7 @@ pub(crate) fn memberships(state: &RepositoryState) -> Vec<(String, String)> {
         .collect()
 }
 
-fn facts(state: &RepositoryState, page: Option<(usize, Option<&str>)>) -> Result<Value, String> {
+fn facts(state: &RepositoryState, page: (usize, Option<&str>)) -> Result<Value, String> {
     let capture = state.evidence().receipt();
     let (declaration, diagnostic) = match super::contract::load_optional(state) {
         Ok(value) => (value, None),
@@ -163,21 +155,17 @@ fn facts(state: &RepositoryState, page: Option<(usize, Option<&str>)>) -> Result
         }))
         .map_err(|error| error.to_string())?,
     );
-    let (max, start) = if let Some((max, cursor)) = page {
-        let start = if let Some(cursor) = cursor {
-            let (hash, offset) = cursor.rsplit_once(':').ok_or("invalid edge_cursor")?;
-            if hash != identity {
-                return Err("edge_cursor belongs to another analysis".to_owned());
-            }
-            // Every list pages in step, so the offset may pass the last edge;
-            // the page window refuses one past every list.
-            offset.parse::<usize>().map_err(|_| "invalid edge_cursor")?
-        } else {
-            0
-        };
-        (max, start)
+    let (max, cursor) = page;
+    let start = if let Some(cursor) = cursor {
+        let (hash, offset) = cursor.rsplit_once(':').ok_or("invalid edge_cursor")?;
+        if hash != identity {
+            return Err("edge_cursor belongs to another analysis".to_owned());
+        }
+        // Every list pages in step, so the offset may pass the last edge;
+        // the page window refuses one past every list.
+        offset.parse::<usize>().map_err(|_| "invalid edge_cursor")?
     } else {
-        (200, 0)
+        0
     };
     let returned = relations
         .cross
