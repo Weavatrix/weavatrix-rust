@@ -273,8 +273,11 @@ fn paged_reports_on_this_repository_stay_readable() {
         json!({"task": "review the history walk", "phase": "plan", "files": ["src/operations/history/walk.rs"], "impact_depth": 1, "max_impact_nodes": 10}),
         &mut engine,
     );
+    // The plan quotes the source of up to four edited declarations, so this
+    // bound follows the length of walk.rs itself; the shallow-boundary walk
+    // grew `commits` past the earlier 24 KB.
     assert!(
-        blazingly_json::to_vec(&planned).unwrap().len() < 24_000,
+        blazingly_json::to_vec(&planned).unwrap().len() < 26_000,
         "{planned}"
     );
     let query = call(
