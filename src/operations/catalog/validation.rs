@@ -1,26 +1,29 @@
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
 
-/// Shared keys every tool accepts beside its own contract.
+/// Shared keys every tool accepts beside its own contract. `token_budget` is
+/// one of them: an operation that cannot apply a budget answers in full and
+/// records the budget as not applied instead of refusing the call.
 pub(crate) const SHARED_ARGUMENT_KEYS: &[&str] = &[
     "output_format",
     "expected_repository",
     "repository",
     "agent",
+    "token_budget",
 ];
 
 /// Rejects every argument the catalog does not declare for `tool`.
 ///
 /// The input schemas say `additionalProperties: false`; this is the same rule
 /// at call time, so a misspelled or retired argument fails instead of being
-/// answered as if it had been applied. `token_budget` passes on every tool:
-/// an operation that cannot apply it says so on the answer. A name the catalog
-/// does not define is left to the dispatcher, which reports the unknown tool.
+/// answered as if it had been applied. The shared keys, `token_budget`
+/// included, pass here and in every operation's own check, so the two never
+/// disagree. A name the catalog does not define is left to the dispatcher,
+/// which reports the unknown tool.
 pub(crate) fn reject_undeclared_arguments(tool: &str, args: &Value) -> Result<(), String> {
-    let Some(mut keys) = super::declared_arguments(tool) else {
+    let Some(keys) = super::declared_arguments(tool) else {
         return Ok(());
     };
-    keys.push("token_budget");
     reject_unknown_arguments(tool, args, &keys)
 }
 
@@ -86,7 +89,7 @@ fn retired_argument(tool: &str, key: &str) -> Option<&'static str> {
         ("get_architecture_contract", "baseline_mode" | "confirm_token") => {
             "it was never applied: preview reads only candidate_contract"
         }
-        ("n8n_context" | "dify_context" | "agent_context" | "diagram_context", "task") => {
+        ("agent_context" | "diagram_context", "task") => {
             "it was never applied: the same relations and fragments are selected for every task"
         }
         _ => return None,

@@ -10,11 +10,15 @@
   `max_reexports`, `max_source_files` and `include_classified` on
   context_bundle, `changed_files` on run_audit, `baseline_mode` and
   `confirm_token` on get_architecture_contract, `test_timeout_ms` on
-  verified_change, and `task` on the n8n, Dify, agent and Mermaid context
-  tools. Arguments that were honoured but undeclared are declared:
+  verified_change, and `task` on the agent and Mermaid context tools.
+  Arguments that were honoured but undeclared are declared:
   `include_tests` and `include_classified` on get_neighbors and
   find_references, `include_tests` on query_graph, god_nodes, list_endpoints
-  and trace_endpoint, and `direction` on the n8n, Dify and Mermaid traces.
+  and trace_endpoint, `direction` on the n8n, Dify and Mermaid traces, and
+  `task` on n8n_context and dify_context, where an impact, change, rename,
+  remove, delete or consumer goal lists the consuming nodes. `token_budget`
+  stays accepted by every tool; one that cannot apply it answers in full and
+  says so.
 - Out-of-range and unknown values are errors instead of plausible answers: a
   `relation_filter` name no edge carries, `top_n` 0 (god_nodes,
   list_communities, module_map), `max_members` outside 1 to 2000, `top_k`

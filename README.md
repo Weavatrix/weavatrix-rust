@@ -413,13 +413,13 @@ These are the descriptions the MCP `tools/list` response returns. Every call may
 
 **`n8n_trace`.** Upstream and downstream n8n port flow, output dependencies, and static subworkflow links for one node; label is required. No match returns state EMPTY, reason no matching node, and items []; an ambiguous label is an error that lists ids. depth and `max_nodes` (1 to 500) bound the walk; cursor continues from `page.next_cursor`. Unproved expression sites stay explicit gaps. Secrets stay off the graph.
 
-**`n8n_context`.** Bounded n8n context for one node: proved dependencies, expression sites, and the unknowns that remain; label is required. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24). Static export structure, not a workflow run.
+**`n8n_context`.** Bounded n8n context for one node: proved dependencies, expression sites, and the unknowns that remain; label is required. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24). Static export structure, not a workflow run. Consumers are listed only when task names an impact, change, rename, remove, delete or consumer goal.
 
 **`dify_inventory`.** List Dify apps, nodes, modes, and analysis bounds from exported YAML already in the repository. path is an optional file or path fragment and can match tests/fixtures. `max_results` is 1 to 500 (default 200). An empty list means nothing matched. Dify is not called and no app runs.
 
 **`dify_trace`.** Upstream and downstream Dify port flow, selectors, and typed data relations for one node; label is required. No match returns state EMPTY and items []; an ambiguous label is an error. Conversation variables are directed edges; a string that merely contains the name is not a consumer. depth, `max_nodes` (1 to 500), and cursor (`v1:<offset>`) bound the walk.
 
-**`dify_context`.** Bounded Dify context for one node: proved consumers, selector sites, and explicit gaps; label is required. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24). Reads the export; the app is not executed.
+**`dify_context`.** Bounded Dify context for one node: proved consumers, selector sites, and explicit gaps; label is required. A missing label returns state EMPTY; an ambiguous one is an error. `max_related` is 1 to 200 (default 24). Reads the export; the app is not executed. Consumers are listed only when task names an impact, change, rename, remove, delete or consumer goal.
 
 **`agent_inventory`.** List Agent Plugins, Skills, and MCP server bindings from local package files; nothing is launched. path is an optional plugin, skill, or MCP config fragment and can match tests/fixtures. `max_results` is 1 to 500 (default 200). An empty list means no package file matched. Skill tool names are declared bindings, not proved calls.
 

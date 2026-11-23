@@ -134,10 +134,8 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
             Some(&["depth", "max_nodes", "cursor", "direction"])
         }
         "web3_trace" => Some(&["depth", "max_nodes", "cursor"]),
-        "n8n_context" | "dify_context" | "agent_context" | "diagram_context" => {
-            Some(&["max_related"])
-        }
-        "web3_context" => Some(&["task", "max_related"]),
+        "n8n_context" | "dify_context" | "web3_context" => Some(&["task", "max_related"]),
+        "agent_context" | "diagram_context" | "agent_trace" => Some(&["max_related"]),
         "web3_impact" => Some(&[
             "path",
             "baseline",
@@ -146,7 +144,6 @@ pub(super) fn extension_fields(tool: &str) -> Option<&'static [&'static str]> {
             "max_results",
             "task",
         ]),
-        "agent_trace" => Some(&["max_related"]),
         "agent_change_impact" | "list_known_repos" => Some(&["max_results"]),
         _ => None,
     }
