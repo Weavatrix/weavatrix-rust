@@ -133,9 +133,10 @@ fn trace_api_with_states(
     let results = contracts::analyze(backend, client_states, args)?;
     let reasons = contracts::completeness_reasons(&results);
     let evidence = contracts::evidence(&results);
-    let page = pagination::paginate(&evidence, args)?;
+    let unmatched = contracts::unmatched_rows(&results);
+    let page = pagination::paginate(&evidence, unmatched.len(), args)?;
     let summary = response::summarize(&results);
     Ok(response::build(
-        backend, clients, &results, &page, &reasons, &summary,
+        backend, clients, &results, &page, &unmatched, &reasons, &summary,
     ))
 }

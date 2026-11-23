@@ -5,6 +5,8 @@
 #[cfg(all(feature = "git", feature = "search"))]
 mod http_bounds;
 #[cfg(all(feature = "git", feature = "search"))]
+mod http_filters;
+#[cfg(all(feature = "git", feature = "search"))]
 mod http_matching;
 mod inferred_events;
 

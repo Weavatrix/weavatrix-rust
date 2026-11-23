@@ -25,7 +25,9 @@ pub(super) enum UrlMatch {
     ExactLiteral,
     /// Literal path behind a computed base URL such as `${BASE}/api/orders`.
     TemplatePrefix,
-    /// A computed segment stands where the route declares a parameter.
+    /// A route parameter or wildcard took a client segment, computed or
+    /// literal: `/api/users/me` against `/api/users/:id` is not an exact
+    /// literal match.
     TemplateParam,
 }
 
@@ -47,19 +49,12 @@ pub(super) fn match_route(url: &ClientUrl, route: &str) -> Option<UrlMatch> {
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect::<Vec<_>>();
-    let mut dynamic = false;
     for (position, wanted) in expected.iter().enumerate() {
         if wanted.starts_with('*') {
-            dynamic |= url
-                .segments
-                .iter()
-                .skip(position)
-                .any(|segment| *segment == Segment::Dynamic);
-            return Some(kind(url.base_prefix, dynamic));
+            return Some(UrlMatch::TemplateParam);
         }
         let actual = url.segments.get(position)?;
         if is_parameter(wanted) {
-            dynamic |= *actual == Segment::Dynamic;
             continue;
         }
         match actual {
@@ -67,21 +62,51 @@ pub(super) fn match_route(url: &ClientUrl, route: &str) -> Option<UrlMatch> {
             _ => return None,
         }
     }
-    (url.segments.len() == expected.len()).then(|| kind(url.base_prefix, dynamic))
-}
-
-const fn kind(base_prefix: bool, dynamic: bool) -> UrlMatch {
-    if dynamic {
+    let parameter = expected.iter().any(|segment| is_parameter(segment));
+    (url.segments.len() == expected.len()).then_some(if parameter {
         UrlMatch::TemplateParam
-    } else if base_prefix {
+    } else if url.base_prefix {
         UrlMatch::TemplatePrefix
     } else {
         UrlMatch::ExactLiteral
-    }
+    })
 }
 
 fn is_parameter(segment: &str) -> bool {
     segment.starts_with([':', '{', '[', '<']) || segment.contains('$')
+}
+
+/// Router precedence key: per segment, a literal (0) beats a parameter (1),
+/// which beats a wildcard (2). Among routes that all accept one URL, the
+/// smallest key is the route a router picks.
+pub(super) fn specificity(route: &str) -> Vec<u8> {
+    route
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            if segment.starts_with('*') {
+                2
+            } else {
+                u8::from(is_parameter(segment))
+            }
+        })
+        .collect()
+}
+
+/// Whether one client URL could match both routes, so the two compete for
+/// its calls and its method.
+pub(super) fn routes_overlap(left: &str, right: &str) -> bool {
+    let mut left = left.split('/').filter(|segment| !segment.is_empty());
+    let mut right = right.split('/').filter(|segment| !segment.is_empty());
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return true,
+            (Some(a), _) if a.starts_with('*') => return true,
+            (_, Some(b)) if b.starts_with('*') => return true,
+            (Some(a), Some(b)) if a == b || is_parameter(a) || is_parameter(b) => {}
+            _ => return false,
+        }
+    }
 }
 
 /// Nominates a source line for a route: a cheap text filter only. Proof that

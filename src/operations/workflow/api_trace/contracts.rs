@@ -103,16 +103,36 @@ pub(super) fn matches(results: &ContractResults) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn unmatched_endpoints(results: &ContractResults) -> u64 {
-    [&results.http, &results.graphql, &results.grpc]
+/// Every endpoint no client reaches, as checkable rows sorted by key: HTTP
+/// rows carry method, path, and the declaring file and line; GraphQL and gRPC
+/// rows carry the signature and the declaring span. Its length equals the
+/// `unmatched_endpoints` count.
+pub(super) fn unmatched_rows(results: &ContractResults) -> Vec<Value> {
+    let typed = [&results.graphql, &results.grpc]
         .into_iter()
-        .map(|result| {
-            result
-                .pointer("/totals/unmatched_endpoints")
-                .and_then(Value::as_u64)
-                .unwrap_or(0)
-        })
-        .sum()
+        .flat_map(contracts)
+        .filter(|row| row["matched"].as_bool() == Some(false))
+        .map(|row| {
+            let declared = &row["backend"][0];
+            json!({
+                "key": row["key"].clone(),
+                "transport": row["transport"].clone(),
+                "signature": row["signature"].clone(),
+                "file": declared["file"].clone(),
+                "line": declared["line"].clone()
+            })
+        });
+    let mut rows = array(&results.http, "unmatched")
+        .cloned()
+        .chain(typed)
+        .collect::<Vec<_>>();
+    rows.sort_by(|left, right| {
+        left["key"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["key"].as_str().unwrap_or_default())
+    });
+    rows
 }
 
 fn contracts(value: &Value) -> impl Iterator<Item = &Value> {

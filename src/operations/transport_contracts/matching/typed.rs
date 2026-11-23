@@ -29,6 +29,8 @@ struct TypedEvaluation {
     matched_contracts: Vec<Value>,
     client_contracts: BTreeSet<(String, String)>,
     unmatched: usize,
+    /// Provider signatures whose client evidence `per_item_limit` cut.
+    truncated: Vec<String>,
 }
 
 /// Matches typed provider contracts to typed client operations/declarations.
@@ -86,8 +88,19 @@ pub(in crate::operations) fn typed_api_contracts(
     );
 
     ensure_typed_parsing_complete(backend, clients, transport)?;
+    let reasons = bound_reasons(
+        transport,
+        bound_reached.then_some(max_endpoints),
+        per_item,
+        evaluation.truncated.len(),
+    );
+    let status = if reasons.is_empty() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
     Ok(json!({
-        "status": "COMPLETE",
+        "status": status,
         "transport": transport,
         "typedContractsV": 1,
         "totals": {
@@ -102,9 +115,9 @@ pub(in crate::operations) fn typed_api_contracts(
         "matches": evaluation.matched_contracts,
         "mismatches": mismatches,
         "completeness": {
-            "complete": true,
-            "status": "COMPLETE",
-            "reasons": []
+            "complete": reasons.is_empty(),
+            "status": status,
+            "reasons": reasons
         },
         "bounds": {
             "reached": bound_reached,
@@ -124,6 +137,28 @@ pub(in crate::operations) fn typed_api_contracts(
         "process": "NONE",
         "source_mutation": "NONE"
     }))
+}
+
+/// A bound that drops provider contracts or client evidence makes the typed
+/// block INCOMPLETE with a reason.
+fn bound_reasons(
+    transport: &str,
+    endpoint_cap: Option<usize>,
+    per_item: usize,
+    truncated: usize,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if let Some(max_endpoints) = endpoint_cap {
+        reasons.push(format!(
+            "max_endpoints {max_endpoints} cut the {transport} provider contracts; raise max_endpoints"
+        ));
+    }
+    if truncated > 0 {
+        reasons.push(format!(
+            "per_item_limit {per_item} dropped client evidence of {truncated} {transport} contracts; raise per_item_limit"
+        ));
+    }
+    reasons
 }
 
 fn ensure_typed_parsing_complete(
@@ -173,6 +208,9 @@ fn match_provider_contracts(
                     client_evidence.extend(evidence);
                 }
             }
+        }
+        if client_evidence.len() > per_item {
+            evaluation.truncated.push(endpoint.label.clone());
         }
         client_evidence.truncate(per_item);
         let matched = !client_evidence.is_empty();

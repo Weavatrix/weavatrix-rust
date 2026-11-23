@@ -22,8 +22,12 @@ pub(super) struct HttpEndpoint<'graph> {
     pub(super) route: String,
 }
 
+/// Every served endpoint, and which of them the filters keep. Method
+/// mismatches and route precedence are decided against all served
+/// endpoints; the filters only choose the rows a trace shows.
 pub(super) struct Selection<'graph> {
     pub(super) endpoints: Vec<HttpEndpoint<'graph>>,
+    pub(super) selected: Vec<usize>,
     pub(super) filters: Option<Value>,
 }
 
@@ -67,15 +71,20 @@ pub(super) fn select<'graph>(
         })
         .cloned()
         .collect::<BTreeSet<_>>();
-    let endpoints = served
-        .into_iter()
-        .filter(|(endpoint, _)| {
+    let selected = served
+        .iter()
+        .enumerate()
+        .filter(|(_, (endpoint, _))| {
             method
                 .as_ref()
                 .is_none_or(|wanted| endpoint.method == *wanted)
         })
-        .filter(|(endpoint, _)| path.as_ref().is_none_or(|wanted| endpoint.route == *wanted))
-        .filter(|(_, files)| changed.is_empty() || !files.is_disjoint(&changed))
+        .filter(|(_, (endpoint, _))| path.as_ref().is_none_or(|wanted| endpoint.route == *wanted))
+        .filter(|(_, (_, files))| changed.is_empty() || !files.is_disjoint(&changed))
+        .map(|(position, _)| position)
+        .collect::<Vec<_>>();
+    let endpoints = served
+        .into_iter()
         .map(|(endpoint, _)| endpoint)
         .collect::<Vec<_>>();
     let filtered = method.is_some() || path.is_some() || !changed.is_empty();
@@ -87,13 +96,17 @@ pub(super) fn select<'graph>(
             "changed_files": changed,
             "changed_files_not_in_graph": missing,
             "endpoints_before_filters": before,
-            "endpoints_after_filters": endpoints.len(),
-            "note": (endpoints.is_empty() && before > 0).then_some(
+            "endpoints_after_filters": selected.len(),
+            "note": (selected.is_empty() && before > 0).then_some(
                 "the filters removed every served endpoint; method and path compare exactly, and changed_files must name a file that exposes the route or holds its bound handler"
             )
         })
     });
-    Ok(Selection { endpoints, filters })
+    Ok(Selection {
+        endpoints,
+        selected,
+        filters,
+    })
 }
 
 /// `METHOD /path` labels of HTTP verbs; GraphQL, gRPC, server actions, and

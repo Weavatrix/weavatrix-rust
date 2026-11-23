@@ -26,12 +26,16 @@ mod event_report;
 mod fallback;
 #[path = "http/contracts.rs"]
 mod http;
+#[path = "http/binding.rs"]
+mod http_binding;
 #[path = "http/evidence.rs"]
 mod http_evidence;
 #[path = "http/literal.rs"]
 mod http_literal;
 #[path = "http/route.rs"]
 mod http_route;
+#[path = "http/rows.rs"]
+mod http_rows;
 #[path = "http/selection.rs"]
 mod http_selection;
 #[path = "brokers/jms.rs"]

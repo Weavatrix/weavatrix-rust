@@ -296,6 +296,17 @@
   carries its `detail` (`first`, `linked-item`). A label resolves among n8n
   nodes only, so a Dify node or code symbol with the same title is never
   selected.
+- trace_api_contract decides HTTP method mismatches and route precedence
+  against every served endpoint: a `method`, `path`, `changed_files` or
+  `max_endpoints` cut only chooses the rows shown, so a PUT filter no longer
+  flags the DELETE calls another endpoint of the path serves. Like a router,
+  a call binds to the most specific route that accepts its method
+  (`/api/users/me` before `/api/users/:id`), and a literal that fills a route
+  parameter is `TEMPLATE_PARAM`, not `EXACT_LITERAL`. A `per_item_limit` that
+  cuts callsites, and a GraphQL/gRPC `max_endpoints` or `per_item_limit` cut,
+  makes the answer INCOMPLETE with a reason. `unmatched_endpoint_rows` lists
+  the method, path, and declaring file and line of every endpoint no client
+  reaches, paged with the same `page_size` and `cursor` as the contract rows.
 
 ## 2.17.17 - 2026-11-13
 
@@ -562,7 +573,7 @@
 - Agent schema comparison keeps enum values and numeric bounds without
   CSV/i64 collapse. Unsupported keywords, including property `pattern`,
   stay `undetermined`. A boolean `enum: [true, false]` is not a
-  restriction. `integer` → `number` is a widening. A new typed property
+  restriction. `integer` â†’ `number` is a widening. A new typed property
   on an open object is a restriction.
 - Skill consumers are declared `allowed-tools` links, scoped by package.
   Duplicate tool labels are `ambiguous-identity`, not the first match.
@@ -583,7 +594,7 @@
 - Agent schema impact treats the first AFTER-only enum on an unrestricted
   string as a breaking restriction. A witness valid as a free string and
   invalid after `enum: [safe]` is no longer reported as compatible.
-- Skill consumers of `agent_change_impact` stay inside the tool’s package
+- Skill consumers of `agent_change_impact` stay inside the toolâ€™s package
   root. Observation import keeps `event_time`, sequence, boot, and phase,
   and still does not promote a reported success to a verified effect.
 - Crate README names the 64 operations and the n8n / Dify / Agent /
@@ -606,7 +617,7 @@
   enum, or bound change is not `proven-compatible`. Unsupported constructs
   stay `undetermined`. Tool removal requires a complete comparable AFTER
   catalog. Transforms and skill consumers are scoped, not global name
-  matches. `@mcp.tool(name=…)` keeps the public name and the impl identity.
+  matches. `@mcp.tool(name=â€¦)` keeps the public name and the impl identity.
 - `web3_impact` pairs explicit baseline/candidate artifacts and uses the
   shared ABI compare. Event order no longer follows node IDs. Educational
   silent-misdecode text is not a computed witness. Consumers ignore

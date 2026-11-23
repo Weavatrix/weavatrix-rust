@@ -177,14 +177,21 @@ is weak evidence for each of them, and profiler attribution it is not.
   routes a visible backend source exposes. A client URL matches a route
   segment by segment from a literal, a `${...}` template, or a `+`
   concatenation (`EXACT_LITERAL`, `TEMPLATE_PREFIX` for a computed base URL,
-  `TEMPLATE_PARAM` for a computed segment in a parameter slot), and a method
-  mismatch needs every endpoint of that path to refuse the method. `method`
-  and `path` compare exactly; `changed_files` selects through exposing and
-  bound handler files and reports files that are not in the graph. A bound
-  that drops rows (`max_endpoints`, `max_matches`, `max_source_files`) makes
-  the answer `INCOMPLETE` with a reason, and a cut event scan blocks the
-  event release gate. `page_size` bounds every contract array to the
-  current evidence page. Unknown arguments and wrong types are errors. Event
+  `TEMPLATE_PARAM` for any segment, literal or computed, in a parameter
+  slot). Like a router, a call binds to the most specific route that accepts
+  its method (`/api/users/me` before `/api/users/:id`), and it is a method
+  mismatch only when no served endpoint of a matching route accepts the
+  method. Both are decided against every served endpoint: filters and bounds
+  only choose the rows shown. `method` and `path` compare exactly;
+  `changed_files` selects through exposing and bound handler files and
+  reports files that are not in the graph. A bound that drops rows
+  (`max_endpoints`, `max_matches`, `max_source_files`, a `per_item_limit`
+  that cuts callsites) makes the answer `INCOMPLETE` with a reason, and a
+  cut event scan blocks the event release gate. `page_size` and `cursor`
+  page every contract array and `unmatched_endpoint_rows` (method, path,
+  and declaring file and line of each endpoint no client reaches; the
+  `unmatched_endpoints` count covers them all). Unknown arguments and wrong
+  types are errors. Event
   rows whose transport is inferred only from a file-level import are
   `inferred_transport_evidence` and do not block the release gate.
 - `architecture_inventory`: bounded observed architecture summary and

@@ -43,11 +43,15 @@ pub(super) fn build(
     clients: &BTreeSet<&str>,
     results: &ContractResults,
     page: &EvidencePage,
+    unmatched: &[Value],
     reasons: &[String],
     summary: &TraceSummary,
 ) -> Value {
-    let has_more = page.end < page.total_items;
-    let next_cursor = has_more.then(|| format!("v1:{}", page.end));
+    let page_end = page.offset.saturating_add(page.page_size);
+    let has_more = page_end < page.total_items.max(unmatched.len());
+    let next_cursor = has_more.then(|| format!("v1:{page_end}"));
+    let unmatched_page =
+        &unmatched[page.offset.min(unmatched.len())..page_end.min(unmatched.len())];
     let keys = page
         .items
         .iter()
@@ -59,7 +63,6 @@ pub(super) fn build(
         .into_iter()
         .filter(|row| on_page(row, &keys))
         .collect::<Vec<_>>();
-    let unmatched = contracts::unmatched_endpoints(results);
     let status = if reasons.is_empty() {
         "COMPLETE"
     } else {
@@ -86,13 +89,16 @@ pub(super) fn build(
         "transport_contracts": paged_block(&results.events, &keys),
         "matches": matched_contracts,
         "matches_total": matches_total,
-        "unmatched_endpoints": unmatched,
+        "unmatched_endpoints": unmatched.len(),
+        "unmatched_endpoint_rows": unmatched_page,
         "evidencePage": {
             "detail": page.detail,
             "offset": page.offset,
             "page_size": page.page_size,
             "total_items": page.total_items,
             "returned_items": page.items.len(),
+            "unmatched_total": unmatched.len(),
+            "returned_unmatched": unmatched_page.len(),
             "has_more": has_more,
             "next_cursor": next_cursor,
             "items": page.items
@@ -102,7 +108,7 @@ pub(super) fn build(
             "status": status,
             "reasons": reasons
         },
-        "paging": "contracts arrays and matches hold the rows of this evidence page; totals and contracts_total count every row",
+        "paging": "contracts arrays, matches, and unmatched_endpoint_rows hold the rows of this evidence page; totals, contracts_total, and unmatched_endpoints count every row",
         "precision": "lossless-parser-derived GraphQL/protobuf contracts, exact typed graph matches, event semantics, and HTTP URLs matched segment by segment from literals, ${...} templates, and + concatenations (a leading dynamic part is a base URL, an inner one one path segment)",
         "dynamic_contracts": {
             "evaluated": true,
@@ -122,8 +128,12 @@ fn on_page(row: &Value, keys: &BTreeSet<&str>) -> bool {
 }
 
 /// One transport block whose contract rows are bounded by the evidence page.
+/// Its unmatched rows move to the top-level, paged `unmatched_endpoint_rows`.
 fn paged_block(block: &Value, keys: &BTreeSet<&str>) -> Value {
     let mut block = block.clone();
+    if let Some(object) = block.as_object_mut() {
+        object.remove("unmatched");
+    }
     let Some(rows) = block["contracts"].as_array() else {
         return block;
     };

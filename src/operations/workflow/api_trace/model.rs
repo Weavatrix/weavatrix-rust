@@ -13,7 +13,6 @@ pub(super) struct EvidencePage {
     pub(super) offset: usize,
     pub(super) page_size: usize,
     pub(super) total_items: usize,
-    pub(super) end: usize,
     pub(super) items: Vec<Value>,
 }
 
