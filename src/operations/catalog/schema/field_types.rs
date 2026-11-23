@@ -27,7 +27,6 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
             | "seed_files"
             | "seed_symbols"
             | "changed_files"
-            | "client_names"
             | "tests"
             | "kinds"
     ) {
@@ -39,13 +38,7 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
     }
     if matches!(
         name,
-        "request"
-            | "candidate_contract"
-            | "api_contract"
-            | "client_wrappers"
-            | "runtime_config"
-            | "runtime_evidence_files"
-            | "scenario"
+        "request" | "candidate_contract" | "api_contract" | "runtime_evidence_files" | "scenario"
     ) {
         return json!({"type": "object"});
     }
@@ -70,7 +63,6 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
             | "exact"
             | "run_tests"
             | "duplicate_ratchet"
-            | "auto_discover_wrappers"
     ) {
         return json!({"type": "boolean"});
     }

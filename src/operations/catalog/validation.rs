@@ -92,6 +92,18 @@ fn retired_argument(tool: &str, key: &str) -> Option<&'static str> {
         ("agent_context" | "diagram_context", "task") => {
             "it was never applied: the same relations and fragments are selected for every task"
         }
+        (
+            "trace_api_contract",
+            "client_names"
+            | "client_wrappers"
+            | "auto_discover_wrappers"
+            | "max_impact_depth"
+            | "max_affected_files"
+            | "top_n",
+        ) => "it was never applied: clients, the filters and the max_ bounds select the rows",
+        ("trace_api_contract", "runtime_config") => {
+            "it was never applied: it is not revision-bound evidence; use runtime_evidence_files"
+        }
         _ => return None,
     })
 }

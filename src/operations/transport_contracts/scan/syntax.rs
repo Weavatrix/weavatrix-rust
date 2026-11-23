@@ -53,6 +53,8 @@ pub(super) fn call_chain(tokens: &[Token], source: &str, name_index: usize) -> S
             && tokens[start - 2].kind == TokenKind::Identifier
         {
             start -= 2;
+        } else if let Some(receiver) = optional_member(tokens, source, start) {
+            start = receiver;
         } else if start >= 3
             && tokens[start - 1].text(source) == ":"
             && tokens[start - 2].text(source) == ":"
@@ -66,7 +68,17 @@ pub(super) fn call_chain(tokens: &[Token], source: &str, name_index: usize) -> S
     tokens[start..=name_index]
         .iter()
         .map(|token| token.text(source))
+        .filter(|text| !matches!(*text, "?" | "!"))
         .collect::<String>()
+}
+
+/// The receiver index of `receiver?.name` or `receiver!.name`.
+fn optional_member(tokens: &[Token], source: &str, name_index: usize) -> Option<usize> {
+    (name_index >= 3
+        && tokens[name_index - 1].text(source) == "."
+        && matches!(tokens[name_index - 2].text(source), "?" | "!")
+        && tokens[name_index - 3].kind == TokenKind::Identifier)
+        .then(|| name_index - 3)
 }
 
 pub(super) fn receiver_name(tokens: &[Token], source: &str, name_index: usize) -> Option<String> {
@@ -75,6 +87,9 @@ pub(super) fn receiver_name(tokens: &[Token], source: &str, name_index: usize) -
         && tokens[name_index - 2].kind == TokenKind::Identifier
     {
         return Some(tokens[name_index - 2].text(source).to_owned());
+    }
+    if let Some(receiver) = optional_member(tokens, source, name_index) {
+        return Some(tokens[receiver].text(source).to_owned());
     }
     (name_index >= 3
         && tokens[name_index - 1].text(source) == ":"

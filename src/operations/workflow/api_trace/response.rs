@@ -48,11 +48,26 @@ pub(super) fn build(
 ) -> Value {
     let has_more = page.end < page.total_items;
     let next_cursor = has_more.then(|| format!("v1:{}", page.end));
-    let matched_contracts = contracts::matches(results);
+    let keys = page
+        .items
+        .iter()
+        .filter_map(|item| item["key"].as_str())
+        .collect::<BTreeSet<_>>();
+    let all_matches = contracts::matches(results);
+    let matches_total = all_matches.len();
+    let matched_contracts = all_matches
+        .into_iter()
+        .filter(|row| on_page(row, &keys))
+        .collect::<Vec<_>>();
     let unmatched = contracts::unmatched_endpoints(results);
+    let status = if reasons.is_empty() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
     json!({
         "crossRepoContractV": 1,
-        "status": "COMPLETE",
+        "status": status,
         "verdict": {
             "code": summary.verdict,
             "method_mismatches": summary.http_mismatches,
@@ -65,11 +80,12 @@ pub(super) fn build(
             "clients": clients
         },
         "transport": results.transport,
-        "http": results.http,
-        "graphql": results.graphql,
-        "grpc": results.grpc,
-        "transport_contracts": results.events,
+        "http": paged_block(&results.http, &keys),
+        "graphql": paged_block(&results.graphql, &keys),
+        "grpc": paged_block(&results.grpc, &keys),
+        "transport_contracts": paged_block(&results.events, &keys),
         "matches": matched_contracts,
+        "matches_total": matches_total,
         "unmatched_endpoints": unmatched,
         "evidencePage": {
             "detail": page.detail,
@@ -83,10 +99,11 @@ pub(super) fn build(
         },
         "completeness": {
             "complete": reasons.is_empty(),
-            "status": "COMPLETE",
+            "status": status,
             "reasons": reasons
         },
-        "precision": "lossless-parser-derived GraphQL/protobuf contracts, exact typed graph matches, event semantics, and exact or template-prefix HTTP literals",
+        "paging": "contracts arrays and matches hold the rows of this evidence page; totals and contracts_total count every row",
+        "precision": "lossless-parser-derived GraphQL/protobuf contracts, exact typed graph matches, event semantics, and HTTP URLs matched segment by segment from literals, ${...} templates, and + concatenations (a leading dynamic part is a base URL, an inner one one path segment)",
         "dynamic_contracts": {
             "evaluated": true,
             "method": "bounded static candidates plus revision-bound runtime evidence when supplied"
@@ -98,4 +115,27 @@ pub(super) fn build(
 
 fn total(value: &Value, key: &str) -> u64 {
     value["totals"][key].as_u64().unwrap_or(0)
+}
+
+fn on_page(row: &Value, keys: &BTreeSet<&str>) -> bool {
+    row["key"].as_str().is_some_and(|key| keys.contains(key))
+}
+
+/// One transport block whose contract rows are bounded by the evidence page.
+fn paged_block(block: &Value, keys: &BTreeSet<&str>) -> Value {
+    let mut block = block.clone();
+    let Some(rows) = block["contracts"].as_array() else {
+        return block;
+    };
+    let total = rows.len();
+    let kept = rows
+        .iter()
+        .filter(|row| on_page(row, keys))
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(object) = block.as_object_mut() {
+        object.insert("contracts".to_owned(), Value::Array(kept));
+        object.insert("contracts_total".to_owned(), json!(total));
+    }
+    block
 }

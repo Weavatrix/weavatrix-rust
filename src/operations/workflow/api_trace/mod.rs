@@ -1,5 +1,6 @@
 //! Cross-repository API trace orchestration and caching.
 
+mod arguments;
 mod contracts;
 mod model;
 mod pagination;
@@ -21,6 +22,7 @@ pub(in crate::operations) fn trace_api_cached(
     engine: &mut Weavatrix,
     args: &Value,
 ) -> Result<Value, String> {
+    arguments::validate(args)?;
     let backend_selector = crate::operations::arg_str(args, "backend")?;
     let clients = clients(args)?;
     let backend_root = locate(engine, backend_selector)?;

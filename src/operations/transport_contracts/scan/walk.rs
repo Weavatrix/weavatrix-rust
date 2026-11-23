@@ -1,9 +1,9 @@
 use super::{
-    AttributeValue, BTreeMap, BTreeSet, Bindings, Call, Certainty, Component, Detection, Language,
-    NodeKind, Observation, Path, ProviderHints, RepositoryState, ScanSummary, SourceScan,
-    Transport, Value, call_chain, call_name_index, detect, fs, matching_close,
-    propagate_assignment_binding, receiver_name, remember_binding, remember_transport_origin,
-    source_line, tokenize,
+    AttributeValue, BTreeMap, BTreeSet, Bindings, Call, Certainty, Component, Detection,
+    INFERRED_TRANSPORT, Language, NodeKind, Observation, Path, ProviderHints, RepositoryState,
+    ScanSummary, SourceScan, Transport, Value, call_chain, call_name_index, detect, fs,
+    matching_close, propagate_assignment_binding, receiver_name, remember_binding,
+    remember_transport_origin, source_line, tokenize,
 };
 
 #[derive(Clone, Copy)]
@@ -21,10 +21,7 @@ pub(super) fn scan_repository(
     observations: &mut Vec<Observation>,
     summary: &mut ScanSummary,
 ) {
-    if observations.len() >= limits.observations || summary.files_considered >= limits.files {
-        return;
-    }
-    let files = state
+    let visible = state
         .graph()
         .nodes()
         .iter()
@@ -37,10 +34,15 @@ pub(super) fn scan_repository(
             );
             (node.label.as_str(), candidate)
         })
-        .collect::<BTreeMap<_, _>>()
-        .into_iter()
-        .take(limits.files.saturating_sub(summary.files_considered))
-        .collect::<Vec<_>>();
+        .collect::<BTreeMap<_, _>>();
+    summary.files_total += visible.len();
+    let remaining = limits.files.saturating_sub(summary.files_considered);
+    summary.file_limit_hit |= visible.len() > remaining;
+    if observations.len() >= limits.observations {
+        summary.observation_limit_hit |= !visible.is_empty();
+        return;
+    }
+    let files = visible.into_iter().take(remaining).collect::<Vec<_>>();
     summary.files_considered += files.len();
     for (path, candidate) in files {
         if !candidate {
@@ -230,13 +232,15 @@ fn append_detection_observations(
             evidence: call.evidence.clone(),
             origin: "tokenized_source",
             certainty,
-            uncertainty: if computed_destination {
-                Some(
+            uncertainty: match (&detection.uncertainty, computed_destination) {
+                (Some(inferred), true) if inferred.starts_with(INFERRED_TRANSPORT) => Some(
+                    format!("{inferred}; the destination is computed and requires runtime evidence"),
+                ),
+                (_, true) => Some(
                     "destination is computed; the exact transport is proven but the resource name requires runtime evidence"
                         .to_owned(),
-                )
-            } else {
-                detection.uncertainty.clone()
+                ),
+                (uncertainty, false) => uncertainty.clone(),
             },
             candidates,
             runtime_observed: false,

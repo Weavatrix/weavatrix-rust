@@ -1,6 +1,6 @@
 use super::{
-    BTreeSet, Bindings, Call, Certainty, Detection, ProviderHints, Token, TokenKind, Transport,
-    detect_amqp, detect_aws, detect_jms, detect_kafka, detect_nats,
+    BTreeSet, Bindings, Call, Certainty, Detection, INFERRED_TRANSPORT, ProviderHints, Token,
+    TokenKind, Transport, detect_amqp, detect_aws, detect_jms, detect_kafka, detect_nats,
 };
 
 pub(super) fn propagate_assignment_binding(
@@ -46,10 +46,18 @@ pub(super) fn detect(
     let chain = call.chain.to_ascii_lowercase();
     let candidates = call_transport_candidates(call, &name, &chain, hints, bindings);
     if candidates.is_empty() {
+        // A bare `send(x)` names a local function far more often than a
+        // broker client: a file-level import alone never makes it a producer.
+        let hints = if call.receiver.is_none() && GENERIC_VERBS.contains(&name.as_str()) {
+            ProviderHints::default()
+        } else {
+            hints
+        };
         return detect_with_hints(call, &name, &chain, hints, bindings)
             .into_iter()
             .collect();
     }
+    let inferred = inferred_only(call, &chain, bindings);
     let union = candidates.len() > 1;
     candidates
         .into_iter()
@@ -63,9 +71,47 @@ pub(super) fn detect(
                         .to_owned(),
                 );
             }
+            if inferred {
+                detection.uncertainty = Some(INFERRED_TRANSPORT.to_owned());
+            }
             Some(detection)
         })
         .collect()
+}
+
+/// Generic verbs whose transport can only come from a file-level import.
+const GENERIC_VERBS: &[&str] = &[
+    "publish",
+    "subscribe",
+    "createqueue",
+    "createtopic",
+    "send",
+    "produce",
+];
+
+/// Whether the candidates came only from the file-level provider hints: no
+/// receiver binding, no provider name in the call chain, no bound callee.
+fn inferred_only(call: &Call<'_, '_>, chain: &str, bindings: &Bindings) -> bool {
+    let bound = call
+        .receiver
+        .as_ref()
+        .is_some_and(|receiver| bindings.transports.contains_key(receiver))
+        || chain
+            .split(['.', ':'])
+            .any(|identifier| bindings.transports.contains_key(identifier))
+        || bindings.transports.contains_key(&call.name);
+    let named = [
+        Transport::Kafka,
+        Transport::Amqp,
+        Transport::RabbitMq,
+        Transport::Jms,
+        Transport::Nats,
+        Transport::Sqs,
+        Transport::Sns,
+    ]
+    .into_iter()
+    .any(|transport| provider_text_matches(transport, chain));
+    !bound && !named
 }
 
 pub(super) fn detect_with_hints(
@@ -122,7 +168,7 @@ pub(super) fn call_transport_candidates(
             candidates.insert(transport);
         }
     }
-    if !candidates.is_empty() {
+    if !candidates.is_empty() || call.receiver.is_none() {
         return candidates;
     }
     match name {
@@ -216,8 +262,11 @@ pub(super) fn provider_text_matches(transport: Transport, text: &str) -> bool {
 }
 
 pub(super) fn is_import_keyword(identifier: &str) -> bool {
+    // `await` and `default` from `(await import('./kafka.js')).default` must
+    // not become transport bindings, or every awaited value inherits one.
     [
-        "as", "const", "from", "import", "let", "mut", "new", "package", "require", "use", "var",
+        "as", "async", "await", "const", "default", "export", "from", "import", "let", "mut",
+        "new", "package", "require", "return", "type", "use", "var",
     ]
     .iter()
     .any(|keyword| identifier.eq_ignore_ascii_case(keyword))

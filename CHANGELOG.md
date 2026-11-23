@@ -260,6 +260,22 @@
   the graph does not hold `in_graph: false` and `UNMATCHED` instead of
   binding it to the root member, counts it in `unmatched_total`, and selects
   the Cargo targets a `cargo test` command's flags build.
+- trace_api_contract proves an HTTP call segment by segment: a client URL is
+  a literal, a `${...}` template or a `+` concatenation, a leading dynamic
+  part is a base URL (`TEMPLATE_PREFIX`) and an inner one fills one route
+  parameter (`TEMPLATE_PARAM`), so `/api/orders` no longer matches
+  `/api/orders-archive`, and a method mismatch needs every endpoint of the
+  path to refuse the method. Only routes a visible backend source exposes
+  are endpoints. `method` is upper-cased and exact, `changed_files` selects
+  endpoints by exposing or handler file and names files not in the graph,
+  `page_size` bounds every contract array, `response_detail` full adds the
+  endpoint node and callsite text, and a `max_endpoints` or
+  `max_source_files` cut makes the answer INCOMPLETE with its reason. An
+  event whose transport comes only from a file-level import is listed as
+  `inferred_transport_evidence` and does not block the release gate. The
+  never-read `client_names`, `client_wrappers`, `auto_discover_wrappers`,
+  `max_impact_depth`, `max_affected_files` and `top_n` are retired, and
+  `runtime_config` is refused in favour of `runtime_evidence_files`.
 
 ## 2.17.17 - 2026-11-13
 

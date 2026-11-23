@@ -20,14 +20,20 @@ mod bindings;
 mod detection;
 #[path = "runtime/event.rs"]
 mod event;
+#[path = "runtime/event_report.rs"]
+mod event_report;
 #[path = "scan/fallback.rs"]
 mod fallback;
 #[path = "http/contracts.rs"]
 mod http;
 #[path = "http/evidence.rs"]
 mod http_evidence;
+#[path = "http/literal.rs"]
+mod http_literal;
 #[path = "http/route.rs"]
 mod http_route;
+#[path = "http/selection.rs"]
+mod http_selection;
 #[path = "brokers/jms.rs"]
 mod jms;
 #[path = "brokers/kafka.rs"]
@@ -66,8 +72,8 @@ use jms::detect_jms;
 use kafka::detect_kafka;
 use matching::{Evaluation, evaluate};
 use model::{
-    Bindings, Call, Certainty, ContractKey, Detection, Entity, Observation, ProviderHints, Role,
-    ScanSummary, SourceScan, Transport,
+    Bindings, Call, Certainty, ContractKey, Detection, Entity, INFERRED_TRANSPORT, Observation,
+    ProviderHints, Role, ScanSummary, SourceScan, Transport,
 };
 use nats::detect_nats;
 use runtime::{RuntimeAggregate, load_and_merge_runtime};

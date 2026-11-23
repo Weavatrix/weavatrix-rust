@@ -54,9 +54,14 @@ impl Bindings {
                 .map(|token| token.text(source))
                 .collect::<String>()
                 .to_ascii_lowercase();
-            let is_import = ["import", "from", "require", "use"]
-                .iter()
-                .any(|keyword| joined.contains(keyword));
+            // A keyword token, not a substring: `clickhouseQueryMock` holds
+            // "use" and is not an import.
+            let is_import = line.iter().any(|token| {
+                token.kind == TokenKind::Identifier
+                    && ["import", "from", "require", "use"]
+                        .iter()
+                        .any(|keyword| token.text(source).eq_ignore_ascii_case(keyword))
+            });
             if !is_import {
                 continue;
             }

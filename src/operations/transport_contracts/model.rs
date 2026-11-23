@@ -161,8 +161,16 @@ pub(super) struct ContractKey {
     pub(super) resource: String,
 }
 
+/// The uncertainty a detection carries when only a file-level import named
+/// its transport: the receiver is not bound to a broker client.
+pub(super) const INFERRED_TRANSPORT: &str = "the transport is inferred only from a file-level import; the receiver is not bound to a broker client";
+
 #[derive(Debug, Default)]
 pub(super) struct ScanSummary {
+    /// Visible graph files of every scanned repository, before `max_source_files`.
+    pub(super) files_total: usize,
+    /// `max_source_files` stopped the walk before every visible file was read.
+    pub(super) file_limit_hit: bool,
     pub(super) files_considered: usize,
     pub(super) files_scanned: usize,
     pub(super) files_without_transport_markers: usize,

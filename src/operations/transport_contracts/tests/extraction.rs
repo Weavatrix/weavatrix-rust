@@ -257,3 +257,24 @@ fn preserves_a_typed_union_for_a_polymorphic_receiver() {
         std::collections::BTreeSet::from([Transport::RabbitMq, Transport::Nats])
     );
 }
+
+#[test]
+fn optional_chaining_keeps_the_receiver_and_a_bare_send_is_local() {
+    let source = r"
+        import { Kafka } from 'kafkajs';
+        const kafkaProducer = kafka.producer();
+        await kafkaProducer?.send({ topic: topicName, messages });
+        for (const { send } of senders) { await send(payload); }
+    ";
+    let observations = extract_observations("repo", "bus.js", Language::JavaScript, source);
+    assert!(
+        observations.iter().any(|item| item.line == 4
+            && item.role == Role::Producer
+            && item.receiver.as_deref() == Some("kafkaProducer")),
+        "{observations:#?}"
+    );
+    assert!(
+        observations.iter().all(|item| item.line != 5),
+        "{observations:#?}"
+    );
+}

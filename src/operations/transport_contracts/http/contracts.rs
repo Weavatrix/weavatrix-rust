@@ -1,6 +1,7 @@
+use super::http_evidence::{HttpMethodEvidence, SourceCache};
+use super::http_selection::{HttpEndpoint, select};
 use super::{
-    BTreeSet, NodeKind, RepositoryState, Value, http_evidence::SourceCache, http_route, json,
-    optional_str, optional_u64,
+    BTreeMap, BTreeSet, RepositoryState, Value, http_route, json, optional_str, optional_u64,
 };
 
 pub(in crate::operations) fn http_contracts(
@@ -8,186 +9,243 @@ pub(in crate::operations) fn http_contracts(
     clients: &[(String, &RepositoryState)],
     args: &Value,
 ) -> Result<Value, String> {
-    let method = optional_str(args, "method")?;
-    let path_filter = optional_str(args, "path")?;
-    let changed_files = changed_http_files(args)?;
-    let max_endpoints = usize::try_from(optional_u64(args, "max_endpoints")?.unwrap_or(250))
-        .map_err(|_| "max_endpoints is too large".to_owned())?
-        .clamp(1, 500);
-    let endpoints = backend
-        .graph()
-        .nodes()
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| node.kind == NodeKind::Endpoint)
-        .filter(|(_, node)| !node.label.starts_with("GRAPHQL ") && !node.label.starts_with("GRPC "))
-        .filter(|(_, node)| method.is_none_or(|method| node.label.starts_with(method)))
-        .filter(|(_, node)| path_filter.is_none_or(|path| node.label.ends_with(path)))
-        .filter(|(slot, _)| super::super::node_is_visible(backend, *slot, args))
-        .filter(|(_, node)| {
-            changed_files.is_empty()
-                || node
-                    .span
-                    .as_ref()
-                    .is_some_and(|span| changed_files.contains(&normalize_http_path(&span.file)))
-        })
+    let selection = select(backend, args)?;
+    let max_endpoints = bound(args, "max_endpoints", 250, 500)?;
+    let per_item = bound(args, "per_item_limit", 5, 25)?;
+    let max_matches = bound(args, "max_matches", 1_000, 5_000)?;
+    let full = optional_str(args, "response_detail")? == Some("full");
+    let endpoints_total = selection.endpoints.len();
+    let endpoints = selection
+        .endpoints
+        .into_iter()
         .take(max_endpoints)
-        .map(|(_, node)| node)
         .collect::<Vec<_>>();
-    let per_item = usize::try_from(optional_u64(args, "per_item_limit")?.unwrap_or(5))
-        .map_err(|_| "per_item_limit is too large".to_owned())?
-        .clamp(1, 25);
-    let max_matches = usize::try_from(optional_u64(args, "max_matches")?.unwrap_or(1_000))
-        .map_err(|_| "max_matches is too large".to_owned())?
-        .clamp(1, 5_000);
-    let mut contracts = Vec::new();
-    let mut total_calls = 0_usize;
-    let mut method_mismatches = 0_usize;
-    let mut unmatched = 0_usize;
-    for endpoint in &endpoints {
-        let (backend_method, route) = endpoint
-            .label
-            .split_once(' ')
-            .unwrap_or(("ANY", endpoint.label.as_str()));
-        let query = http_route::route_query(route);
-        if query.is_empty() {
+    let mut routes = BTreeMap::<&str, Vec<usize>>::new();
+    for (position, endpoint) in endpoints.iter().enumerate() {
+        routes.entry(&endpoint.route).or_default().push(position);
+    }
+    let mut rows = vec![EndpointRow::default(); endpoints.len()];
+    let mut scan = Scan::default();
+    for (route, members) in routes {
+        if http_route::route_query(route).is_empty() {
             // A root route has no selective literal to search for. Passing an
             // empty query to the search engine is a tool error; searching for
             // "/" would instead manufacture thousands of unrelated matches.
             // Keep it as an explicit unmatched endpoint.
-            unmatched += 1;
             continue;
         }
-        let calls =
-            find_endpoint_calls(route, backend_method, clients, args, per_item, max_matches)?;
-        method_mismatches += calls.method_mismatches;
-        total_calls += calls.total;
-        if calls.affected_files.is_empty() {
-            unmatched += 1;
-        } else {
-            contracts.push(json!({
-                "key": format!("http:{}:{route}", backend_method),
-                "transport": "http",
-                "method": backend_method,
-                "path": route,
-                "backend_endpoint": endpoint,
-                "callsites": calls.callsites,
-                "affected_files": calls.affected_files,
-                "callsite_count": calls.total
-            }));
+        for call in route_calls(route, clients, args, max_matches, &mut scan)? {
+            attach(&call, &endpoints, &members, &mut rows, &mut scan);
         }
     }
+    let mut contracts = Vec::new();
+    for (endpoint, row) in endpoints.iter().zip(rows) {
+        if row.total > 0 {
+            contracts.push(contract_row(endpoint, row, per_item, full));
+        }
+    }
+    let mut reasons = Vec::new();
+    if endpoints_total > max_endpoints {
+        reasons.push(format!(
+            "max_endpoints {max_endpoints} examined {max_endpoints} of {endpoints_total} served endpoints; raise max_endpoints or narrow method, path, or changed_files"
+        ));
+    }
+    reasons.extend(scan.truncated_routes.iter().map(|route| {
+        format!("max_matches {max_matches} cut the candidate search for {route}; raise max_matches")
+    }));
     Ok(json!({
-        "status": "COMPLETE",
+        "status": if reasons.is_empty() { "COMPLETE" } else { "INCOMPLETE" },
         "totals": {
             "endpoints": endpoints.len(),
             "matches": contracts.len(),
-            "callsites": total_calls,
-            "method_mismatches": method_mismatches,
-            "unmatched_endpoints": unmatched
+            "callsites": scan.callsites.len(),
+            "method_mismatches": scan.method_mismatches.len(),
+            "unmatched_endpoints": endpoints.len() - contracts.len(),
+            "candidate_lines": scan.candidate_lines,
+            "unproven_candidate_lines": scan.candidate_lines - scan.proven_lines
         },
+        "bounds": {
+            "max_endpoints": max_endpoints,
+            "endpoints_total": endpoints_total,
+            "reached": endpoints_total > max_endpoints,
+            "max_matches": max_matches,
+            "per_item_limit": per_item
+        },
+        "filters": selection.filters,
+        "completeness": {"complete": reasons.is_empty(), "reasons": reasons},
         "contracts": contracts
     }))
 }
 
-struct EndpointCalls {
+fn bound(args: &Value, key: &str, default: u64, maximum: u64) -> Result<usize, String> {
+    usize::try_from(
+        optional_u64(args, key)?
+            .unwrap_or(default)
+            .clamp(1, maximum),
+    )
+    .map_err(|_| format!("{key} is too large"))
+}
+
+/// Distinct callsites, so a call two route paths both accept counts once.
+type CallKey = (String, String, u32);
+
+#[derive(Default)]
+struct Scan {
+    callsites: BTreeSet<CallKey>,
+    method_mismatches: BTreeSet<CallKey>,
+    candidate_lines: usize,
+    proven_lines: usize,
+    truncated_routes: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+struct EndpointRow {
     callsites: Vec<Value>,
     affected_files: BTreeSet<String>,
     total: usize,
-    method_mismatches: usize,
 }
 
-fn changed_http_files(args: &Value) -> Result<BTreeSet<String>, String> {
-    args.get("changed_files")
-        .map(|value| {
-            value
-                .as_array()
-                .ok_or_else(|| "changed_files must be an array of strings".to_owned())?
-                .iter()
-                .map(|item| {
-                    item.as_str()
-                        .map(normalize_http_path)
-                        .ok_or_else(|| "changed_files must contain only strings".to_owned())
-                })
-                .collect()
-        })
-        .transpose()
-        .map(Option::unwrap_or_default)
+struct FoundCall {
+    client: String,
+    file: String,
+    line: u32,
+    method: HttpMethodEvidence,
+    url_match: &'static str,
+    text: String,
 }
 
-fn find_endpoint_calls(
+/// Proven client calls of one route path. Text search only nominates
+/// candidate lines; a callsite needs token evidence of an HTTP call whose URL
+/// names the path segment by segment.
+fn route_calls(
     route: &str,
-    backend_method: &str,
     clients: &[(String, &RepositoryState)],
     args: &Value,
-    per_item: usize,
     max_matches: usize,
-) -> Result<EndpointCalls, String> {
-    let mut calls = EndpointCalls {
-        callsites: Vec::new(),
-        affected_files: BTreeSet::new(),
-        total: 0,
-        method_mismatches: 0,
-    };
+    scan: &mut Scan,
+) -> Result<Vec<FoundCall>, String> {
+    let mut calls = Vec::new();
     for (client, client_state) in clients {
         let result = super::super::source::search(
             client_state,
             &json!({"query": http_route::route_query(route), "max_results": max_matches}),
         )?;
+        if result["truncated"].as_bool() == Some(true) {
+            scan.truncated_routes.push(format!("{route} in {client}"));
+        }
         let mut cache = SourceCache::new();
-        for evidence in result["matches"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|evidence| {
-                evidence["path"]
-                    .as_str()
-                    .is_some_and(|path| super::super::health::path_is_visible(path, args))
-            })
-            .filter(|evidence| {
-                evidence["text"]
-                    .as_str()
-                    .is_some_and(|line| http_route::route_matches(route, line))
-            })
-        {
-            let Some(path) = evidence["path"].as_str() else {
+        for evidence in result["matches"].as_array().into_iter().flatten() {
+            let (Some(path), Some(text), Some(line)) = (
+                evidence["path"].as_str(),
+                evidence["text"].as_str(),
+                evidence["line"]
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok()),
+            ) else {
                 continue;
             };
-            let Some(line) = evidence["line"]
-                .as_u64()
-                .and_then(|value| u32::try_from(value).ok())
-            else {
+            if !super::super::health::path_is_visible(path, args)
+                || !http_route::route_matches(route, text)
+            {
                 continue;
-            };
-            // Text search only nominates candidates. Proven external callsites
-            // require token evidence of an HTTP call with a literal URL.
+            }
+            scan.candidate_lines += 1;
             let Some(callsite) = cache.resolve_callsite(client_state, path, line, route) else {
                 continue;
             };
-            let mismatch = callsite.method.mismatches(backend_method);
-            calls.method_mismatches += usize::from(mismatch);
-            calls.total += 1;
-            calls.affected_files.insert(path.to_owned());
-            if calls.callsites.len() < per_item {
-                calls.callsites.push(json!({
-                    "client": client,
-                    "file": path,
-                    "line": callsite.line,
-                    "method": callsite.method.as_json(),
-                    "method_mismatch": mismatch,
-                    "match": if callsite.exact_literal {
-                        "EXACT_LITERAL"
-                    } else {
-                        "TEMPLATE_PREFIX"
-                    },
-                    "text": callsite.evidence
-                }));
-            }
+            scan.proven_lines += 1;
+            calls.push(FoundCall {
+                client: client.clone(),
+                file: path.to_owned(),
+                line: callsite.line,
+                method: callsite.method,
+                url_match: callsite.url_match.as_str(),
+                text: callsite.evidence,
+            });
         }
     }
     Ok(calls)
 }
 
-fn normalize_http_path(path: &str) -> String {
-    path.replace('\\', "/").trim_start_matches("./").to_owned()
+/// Binds one call to the endpoints of its path. A proven method is a mismatch
+/// only when no endpoint of that path accepts it; it then stays visible on
+/// every endpoint of the path. An unresolved method stays on all of them.
+fn attach(
+    call: &FoundCall,
+    endpoints: &[HttpEndpoint<'_>],
+    members: &[usize],
+    rows: &mut [EndpointRow],
+    scan: &mut Scan,
+) {
+    let accepting = match call.method {
+        HttpMethodEvidence::Proven(method) => members
+            .iter()
+            .copied()
+            .filter(|member| !call_mismatches(method, &endpoints[*member].method))
+            .collect::<Vec<_>>(),
+        HttpMethodEvidence::Unresolved => members.to_vec(),
+    };
+    let mismatch = accepting.is_empty();
+    let targets = if mismatch {
+        members.to_vec()
+    } else {
+        accepting
+    };
+    let key = (call.client.clone(), call.file.clone(), call.line);
+    if mismatch {
+        scan.method_mismatches.insert(key.clone());
+    }
+    scan.callsites.insert(key);
+    for target in targets {
+        let row = &mut rows[target];
+        row.total += 1;
+        row.affected_files.insert(call.file.clone());
+        row.callsites.push(json!({
+            "client": call.client,
+            "file": call.file,
+            "line": call.line,
+            "method": call.method.as_json(),
+            "method_mismatch": mismatch,
+            "match": call.url_match,
+            "text": call.text
+        }));
+    }
+}
+
+fn call_mismatches(method: &'static str, backend_method: &str) -> bool {
+    HttpMethodEvidence::Proven(method).mismatches(backend_method)
+}
+
+fn contract_row(
+    endpoint: &HttpEndpoint<'_>,
+    row: EndpointRow,
+    per_item: usize,
+    full: bool,
+) -> Value {
+    let callsites = row
+        .callsites
+        .into_iter()
+        .take(per_item)
+        .map(|mut callsite| {
+            if !full && let Some(object) = callsite.as_object_mut() {
+                object.remove("text");
+            }
+            callsite
+        })
+        .collect::<Vec<_>>();
+    let mut contract = json!({
+        "key": format!("http:{}:{}", endpoint.method, endpoint.route),
+        "transport": "http",
+        "method": endpoint.method,
+        "path": endpoint.route,
+        "backend_endpoint_id": endpoint.node.id.as_str(),
+        "callsites": callsites,
+        "callsites_truncated": row.total > per_item,
+        "affected_files": row.affected_files,
+        "callsite_count": row.total
+    });
+    if full && let Some(object) = contract.as_object_mut() {
+        object.insert("backend_endpoint".to_owned(), json!(endpoint.node));
+    }
+    contract
 }

@@ -1,6 +1,8 @@
+use super::http_literal::call_urls;
+use super::http_route::{UrlMatch, match_route};
 use super::{
     Call, Language, Path, RepositoryState, Token, TokenKind, argument_segments, call_chain,
-    call_name_index, literal_value, matching_close, property, source_line, tokenize,
+    call_name_index, matching_close, property, source_line, tokenize,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -32,7 +34,7 @@ impl HttpMethodEvidence {
 pub(super) struct ProvenCallsite {
     pub(super) line: u32,
     pub(super) method: HttpMethodEvidence,
-    pub(super) exact_literal: bool,
+    pub(super) url_match: UrlMatch,
     pub(super) evidence: String,
 }
 
@@ -122,16 +124,13 @@ pub(super) fn find_proven_callsite(
             evidence: source_line(source, tokens[name_index].line),
             source,
         };
-        if call_has_route_literal_on_line(&call, route, line) && looks_like_http_call(&call) {
-            let exact_literal = call.args.iter().any(|token| {
-                token.kind == TokenKind::String
-                    && token.line == line
-                    && literal_value(token.text(source)).is_some_and(|value| value.contains(route))
-            });
+        if looks_like_http_call(&call)
+            && let Some(url_match) = route_url_on_line(&call, route, line)
+        {
             return Some(ProvenCallsite {
                 line: call.line,
                 method: resolve_method(&call),
-                exact_literal,
+                url_match,
                 evidence: call.evidence,
             });
         }
@@ -140,13 +139,13 @@ pub(super) fn find_proven_callsite(
     None
 }
 
-fn call_has_route_literal_on_line(call: &Call<'_, '_>, route: &str, line: u32) -> bool {
-    call.args.iter().any(|token| {
-        token.kind == TokenKind::String
-            && token.line == line
-            && literal_value(token.text(call.source))
-                .is_some_and(|value| super::http_route::route_matches(route, &value))
-    })
+/// The first URL argument written on `line` that names `route` segment by
+/// segment: literal text, `${...}` templates, and `+` concatenations.
+fn route_url_on_line(call: &Call<'_, '_>, route: &str, line: u32) -> Option<UrlMatch> {
+    call_urls(call.args, call.source)
+        .into_iter()
+        .filter(|(_, lines)| lines.contains(&line))
+        .find_map(|(url, _)| match_route(&url, route))
 }
 
 fn looks_like_http_call(call: &Call<'_, '_>) -> bool {
@@ -170,6 +169,7 @@ pub(super) fn resolve_method(call: &Call<'_, '_>) -> HttpMethodEvidence {
     let chain = call.chain.to_ascii_lowercase();
     for (suffix, method) in [
         (".delete", "DELETE"),
+        (".del", "DELETE"),
         (".patch", "PATCH"),
         (".post", "POST"),
         (".put", "PUT"),

@@ -173,7 +173,20 @@ is weak evidence for each of them, and profiler attribution it is not.
 
 - `list_endpoints`, `trace_endpoint`: compact HTTP inventory (a page of `max_results`, default 100, with `endpoints_total` and a `next_cursor`) and route neighborhoods (compact rows unless `response_detail` is `full`; a capped walk is `INCOMPLETE`). An App Router `route.*` file under `app` contributes one endpoint per exported HTTP method. The URL is the directory path; route groups are omitted. Private folders, parallel slots, and intercepting segments are not turned into a guessed URL. A Go struct that embeds `Unimplemented*Server` contributes `GRPC Service/Method`. A file whose first statement is `"use server"` contributes `ACTION /path/name` for each exported function. Page, layout, and route modules stay on their own rules. Generated `protoc-gen-go` files (`.pb.go`) are not indexed as symbols.
 - `trace_api_contract`: cross-repository HTTP, GraphQL, gRPC, Kafka,
-  RabbitMQ/AMQP, JMS, NATS, SQS, and SNS evidence.
+  RabbitMQ/AMQP, JMS, NATS, SQS, and SNS evidence. HTTP endpoints are
+  routes a visible backend source exposes. A client URL matches a route
+  segment by segment from a literal, a `${...}` template, or a `+`
+  concatenation (`EXACT_LITERAL`, `TEMPLATE_PREFIX` for a computed base URL,
+  `TEMPLATE_PARAM` for a computed segment in a parameter slot), and a method
+  mismatch needs every endpoint of that path to refuse the method. `method`
+  and `path` compare exactly; `changed_files` selects through exposing and
+  bound handler files and reports files that are not in the graph. A bound
+  that drops rows (`max_endpoints`, `max_matches`, `max_source_files`) makes
+  the answer `INCOMPLETE` with a reason, and a cut event scan blocks the
+  event release gate. `page_size` bounds every contract array to the
+  current evidence page. Unknown arguments and wrong types are errors. Event
+  rows whose transport is inferred only from a file-level import are
+  `inferred_transport_evidence` and do not block the release gate.
 - `architecture_inventory`: bounded observed architecture summary and
   independent style hypotheses by default, with complete edge and
   cycle-candidate totals; `detail: "full"` returns paged typed evidence, 50

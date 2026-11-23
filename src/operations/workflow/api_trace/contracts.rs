@@ -15,11 +15,6 @@ pub(super) fn analyze(
     if !matches!(transport, "all" | "http" | "graphql" | "grpc" | "event") {
         return Err("transport must be all, http, graphql, grpc, or event".to_owned());
     }
-    if args.get("runtime_config").is_some() {
-        return Err(
-            "runtime_config is not revision-bound evidence; use runtime_evidence_files".to_owned(),
-        );
-    }
     let http = if matches!(transport, "all" | "http") {
         http_contracts(backend, clients, args)?
     } else {
@@ -64,18 +59,23 @@ fn typed_contract(
 }
 
 pub(super) fn completeness_reasons(results: &ContractResults) -> Vec<String> {
-    [&results.events, &results.graphql, &results.grpc]
-        .into_iter()
-        .flat_map(|result| {
-            result
-                .pointer("/completeness/reasons")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-        })
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect()
+    [
+        &results.http,
+        &results.events,
+        &results.graphql,
+        &results.grpc,
+    ]
+    .into_iter()
+    .flat_map(|result| {
+        result
+            .pointer("/completeness/reasons")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    })
+    .filter_map(Value::as_str)
+    .map(str::to_owned)
+    .collect()
 }
 
 pub(super) fn evidence(results: &ContractResults) -> Vec<Value> {

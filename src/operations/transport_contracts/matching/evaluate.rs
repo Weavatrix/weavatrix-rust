@@ -4,6 +4,8 @@ use super::{
 
 #[derive(Default)]
 pub(super) struct Evaluation {
+    /// Every contract key the observations name, before `max_endpoints`.
+    pub(super) contracts_total: usize,
     pub(super) contracts: Vec<Value>,
     pub(super) matches: Vec<Value>,
     pub(super) mismatches: Vec<Value>,
@@ -23,7 +25,10 @@ pub(super) fn evaluate(
         })
         .filter(|observation| observation.role == Role::Bind)
         .collect::<Vec<_>>();
-    let mut evaluation = Evaluation::default();
+    let mut evaluation = Evaluation {
+        contracts_total: grouped.len(),
+        ..Evaluation::default()
+    };
     for (key, evidence) in grouped.into_iter().take(max_contracts) {
         evaluate_contract(
             &key,

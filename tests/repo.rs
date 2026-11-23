@@ -11,6 +11,8 @@ mod tool_fixture;
 #[path = "web3_support/mod.rs"]
 mod web3_support;
 
+#[path = "repo/api_contract_gaps/mod.rs"]
+mod api_contract_gaps;
 #[path = "repo/scan/clone_scope.rs"]
 mod clone_scope;
 #[path = "repo/duplicate_evidence.rs"]
