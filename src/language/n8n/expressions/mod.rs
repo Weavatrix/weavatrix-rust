@@ -3,7 +3,7 @@ mod refs;
 
 use super::detect::MAX_EXPRESSION_BYTES;
 use super::locations::{self, StringSite};
-use super::model::WorkflowRecord;
+use super::model::{NodeRecord, WorkflowRecord};
 use super::redaction;
 use blazingly_json::Value;
 
@@ -15,18 +15,13 @@ pub(super) fn collect(
     raw: &str,
     document_index: Option<usize>,
 ) {
-    for node in nodes {
-        let Some(name) = node.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(owner) = workflow.nodes.iter().find(|item| item.name == name) else {
+    for (index, node) in nodes.iter().enumerate() {
+        let Some(owner) = owner_of(workflow, node) else {
             continue;
         };
         let owner_key = owner.key.clone();
         let parameters = node.get("parameters").cloned().unwrap_or(Value::Null);
-        let ordinal = nodes
-            .iter()
-            .position(|item| item.get("name").and_then(Value::as_str) == Some(name));
+        let ordinal = Some(index);
         walk_strings(&parameters, "", &mut |pointer, text| {
             if redaction::skip_pointer(pointer) || redaction::looks_secret(pointer, text) {
                 return;
@@ -52,6 +47,20 @@ pub(super) fn collect(
             }
         });
     }
+}
+
+/// The record of one raw node: by id when the export has one, so two nodes
+/// that share a display name keep their own parameters.
+pub(super) fn owner_of<'a>(workflow: &'a WorkflowRecord, node: &Value) -> Option<&'a NodeRecord> {
+    let name = node.get("name").and_then(Value::as_str)?;
+    let id = node.get("id").and_then(Value::as_str).unwrap_or("");
+    workflow.nodes.iter().find(|item| {
+        if id.is_empty() {
+            item.name == name
+        } else {
+            item.id == id && item.name == name
+        }
+    })
 }
 
 fn walk_strings(value: &Value, pointer: &str, visit: &mut impl FnMut(&str, &str)) {

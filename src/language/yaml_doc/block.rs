@@ -30,7 +30,7 @@ impl Parser<'_> {
                 }
                 Some('\n') | None => break,
                 Some(_) => {
-                    return Err(self.error("", "unsupported YAML block scalar header"));
+                    return Err(self.error("unsupported YAML block scalar header"));
                 }
             }
         }

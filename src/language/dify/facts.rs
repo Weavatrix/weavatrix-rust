@@ -1,7 +1,5 @@
 use super::model::{AppRecord, DomainBatch, DomainRecord, LinkRecord, app_kind, node_kind};
-use crate::language::{
-    BoundEdgeFact, DomainFact, FileFacts, ReferenceFact, SymbolFact, SymbolLocator,
-};
+use crate::language::{BoundEdgeFact, DomainFact, FileFacts, SymbolFact, SymbolLocator};
 use std::collections::BTreeMap;
 use weavatrix_graph::{EdgeKind, NodeKind, SourceSpan};
 
@@ -13,7 +11,8 @@ pub(super) fn to_file_facts(path: &str, batch: &DomainBatch) -> FileFacts {
     let mut locators = BTreeMap::<String, SymbolLocator>::new();
     for app in &batch.apps {
         let app_symbol = symbol(&app.name, app_kind(), app.span.clone());
-        locators.insert(app.key.clone(), locator(&app_symbol));
+        let app_locator = locator(&app_symbol);
+        locators.insert(app.key.clone(), app_locator.clone());
         facts.symbols.push(app_symbol);
         facts.domains.push(DomainFact {
             name: format!("mode:{}", app.mode),
@@ -40,28 +39,20 @@ pub(super) fn to_file_facts(path: &str, batch: &DomainBatch) -> FileFacts {
         for variable in &app.variables {
             let label = format!("{}:{}", variable.scope, variable.name);
             let variable_symbol = symbol(&label, NodeKind::ConfigKey, variable.span.clone());
-            locators.insert(variable.key.clone(), locator(&variable_symbol));
-            facts.references.push(reference(
-                &app.name,
-                app_kind(),
-                &app.span,
-                &label,
-                EdgeKind::Contains,
-                variable.span.clone(),
-            ));
+            let variable_locator = locator(&variable_symbol);
+            facts
+                .bound_edges
+                .push(contains(&app_locator, &variable_locator, &variable.span));
+            locators.insert(variable.key.clone(), variable_locator);
             facts.symbols.push(variable_symbol);
         }
         for node in &app.nodes {
             let node_symbol = symbol(&display_name(node), node_kind(), node.span.clone());
-            locators.insert(node.key.clone(), locator(&node_symbol));
-            facts.references.push(reference(
-                &app.name,
-                app_kind(),
-                &app.span,
-                &display_name(node),
-                EdgeKind::Contains,
-                node.span.clone(),
-            ));
+            let node_locator = locator(&node_symbol);
+            facts
+                .bound_edges
+                .push(contains(&app_locator, &node_locator, &node.span));
+            locators.insert(node.key.clone(), node_locator);
             facts.symbols.push(node_symbol);
             facts.domains.push(DomainFact {
                 name: format!("type:{}", node.type_name),
@@ -126,11 +117,13 @@ fn emit_link(facts: &mut FileFacts, locators: &BTreeMap<String, SymbolLocator>, 
         span: link.span.clone(),
         detail: link.detail.clone(),
     });
+    // The bound edge above is the relation; this label is evidence only, so it
+    // must not add a second walkable `flows_to`/`depends_on_output` hop.
     if !link.detail.is_empty() {
         facts.domains.push(DomainFact {
             name: format!("link:{}", link.detail),
             kind: NodeKind::Unknown,
-            relation: link.kind.clone(),
+            relation: EdgeKind::Configures,
             span: link.span.clone(),
             owner: Some(from.clone()),
         });
@@ -202,24 +195,14 @@ fn locator(symbol: &SymbolFact) -> SymbolLocator {
     }
 }
 
-fn reference(
-    owner_name: &str,
-    owner_kind: NodeKind,
-    owner_span: &SourceSpan,
-    name: &str,
-    kind: EdgeKind,
-    span: SourceSpan,
-) -> ReferenceFact {
-    ReferenceFact {
-        name: name.to_owned(),
-        kind,
-        receiver: None,
-        qualified: false,
-        span,
-        owner: Some(SymbolLocator {
-            name: owner_name.to_owned(),
-            kind: owner_kind,
-            span: owner_span.clone(),
-        }),
+/// Containment binds exact locators, so two nodes titled `LLM` both stay
+/// children of their app instead of making a name lookup ambiguous.
+fn contains(owner: &SymbolLocator, child: &SymbolLocator, span: &SourceSpan) -> BoundEdgeFact {
+    BoundEdgeFact {
+        from: owner.clone(),
+        to: child.clone(),
+        kind: EdgeKind::Contains,
+        span: span.clone(),
+        detail: "declared in this app".to_owned(),
     }
 }

@@ -86,6 +86,15 @@ pub(super) fn resolve_selector_target(
             let name = segments.get(1).copied().unwrap_or(segments[0]);
             Some(ensure_variable(record, segments[0], name, span))
         }
+        "env" => {
+            let name = segments.get(1).copied().unwrap_or("env");
+            let name = if super::redaction::secret_label(name) {
+                "redacted"
+            } else {
+                name
+            };
+            Some(ensure_variable(record, "env", name, span))
+        }
         _ => record
             .nodes
             .iter()

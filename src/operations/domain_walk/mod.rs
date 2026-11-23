@@ -1,4 +1,7 @@
 mod graph;
+mod join;
+
+pub(super) use join::Join;
 
 use crate::engine::{LabelMatch, RepositoryState};
 use blazingly_json::{Value, json};
@@ -15,10 +18,12 @@ pub(super) struct WalkSpec<'a> {
     pub owner_kinds: &'a [&'a str],
     pub incoming: bool,
     pub revision: &'a str,
+    /// Reference nodes a hop lands through on what provides them.
+    pub join: Option<Join<'a>>,
 }
 
 pub(super) fn trace(state: &RepositoryState, spec: &WalkSpec<'_>) -> Value {
-    let index = graph::Adjacency::build(state, spec.port_kind, spec.owner_kinds);
+    let index = graph::Adjacency::build(state, spec.port_kind, spec.owner_kinds, spec.join);
     let mut cycle = false;
     let mut steps = Vec::new();
     let mut reasons = BTreeSet::new();

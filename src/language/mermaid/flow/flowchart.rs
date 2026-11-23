@@ -17,16 +17,11 @@ pub(super) fn parse(path: &str, raw: &str, region: &Region) -> Diagram {
         relations: Vec::new(),
         diagnostics: Vec::new(),
     };
-    scanner.skip_trivia();
-    if !parse_header(&mut scanner, &mut diagram) {
-        note(
-            &mut diagram,
-            path,
-            raw,
-            scanner.absolute(),
-            "mermaid.unsupported",
-            "diagram is missing a flowchart or graph header",
-        );
+    skip_preamble(&mut scanner);
+    let header_at = scanner.absolute();
+    if let Err(keyword) = parse_header(&mut scanner, &mut diagram) {
+        unsupported(&mut diagram, path, raw, header_at, keyword.as_deref());
+        return diagram;
     }
     let mut groups = Vec::<String>::new();
     while !scanner.eof() {
@@ -34,8 +29,8 @@ pub(super) fn parse(path: &str, raw: &str, region: &Region) -> Diagram {
         if scanner.eof() {
             break;
         }
-        if scanner.peek_char() == Some('\n') {
-            scanner.skip_newline();
+        if matches!(scanner.peek_char(), Some('\n' | '\r' | ';')) {
+            scanner.bump(1);
             continue;
         }
         if skip_directive(&mut scanner) {
@@ -101,13 +96,68 @@ pub(super) fn parse(path: &str, raw: &str, region: &Region) -> Diagram {
     diagram
 }
 
-fn parse_header(scanner: &mut Scanner<'_>, diagram: &mut Diagram) -> bool {
+/// Only flowcharts are read. Another diagram type stays listed with its own
+/// kind and no elements rather than keywords as nodes.
+fn unsupported(
+    diagram: &mut Diagram,
+    path: &str,
+    raw: &str,
+    header_at: usize,
+    keyword: Option<&str>,
+) {
+    let message = match keyword {
+        Some(name) if other_diagram(name) => {
+            name.clone_into(&mut diagram.kind);
+            format!("{name} is not a flowchart; its elements are not extracted")
+        }
+        _ => {
+            diagram.kind = "unknown".into();
+            "diagram is missing a flowchart or graph header".to_owned()
+        }
+    };
+    note(
+        diagram,
+        path,
+        raw,
+        header_at,
+        "mermaid.unsupported",
+        &message,
+    );
+    diagram.completeness = Completeness::Unsupported;
+}
+
+/// Blank lines, `%%` comments, `%%{init}%%` directives, and a leading
+/// `---` front-matter block come before the header.
+fn skip_preamble(scanner: &mut Scanner<'_>) {
+    loop {
+        scanner.skip_trivia();
+        if matches!(scanner.peek_char(), Some('\n' | '\r')) {
+            scanner.bump(1);
+            continue;
+        }
+        if scanner.starts_with("---") {
+            scanner.skip_line();
+            while !scanner.eof() {
+                let closes = scanner.rest().split('\n').next().unwrap_or("").trim() == "---";
+                scanner.skip_line();
+                if closes {
+                    break;
+                }
+            }
+            continue;
+        }
+        return;
+    }
+}
+
+/// `Err` carries the first word when it is not `flowchart` or `graph`.
+fn parse_header(scanner: &mut Scanner<'_>, diagram: &mut Diagram) -> Result<(), Option<String>> {
     if scanner.keyword("flowchart") {
         diagram.kind = "flowchart".into();
     } else if scanner.keyword("graph") {
         diagram.kind = "graph".into();
     } else {
-        return false;
+        return Err(scanner.take_ident());
     }
     scanner.skip_ws();
     if let Some(direction) = scanner.take_ident()
@@ -115,7 +165,35 @@ fn parse_header(scanner: &mut Scanner<'_>, diagram: &mut Diagram) -> bool {
     {
         diagram.direction = direction;
     }
-    true
+    Ok(())
+}
+
+fn other_diagram(keyword: &str) -> bool {
+    matches!(
+        keyword,
+        "sequenceDiagram"
+            | "classDiagram"
+            | "classDiagram-v2"
+            | "stateDiagram"
+            | "stateDiagram-v2"
+            | "erDiagram"
+            | "journey"
+            | "gantt"
+            | "pie"
+            | "quadrantChart"
+            | "requirementDiagram"
+            | "gitGraph"
+            | "mindmap"
+            | "timeline"
+            | "zenuml"
+            | "sankey-beta"
+            | "xychart-beta"
+            | "block-beta"
+            | "packet-beta"
+            | "kanban"
+            | "architecture-beta"
+            | "radar-beta"
+    ) || keyword.starts_with("C4")
 }
 
 fn skip_directive(scanner: &mut Scanner<'_>) -> bool {

@@ -4,6 +4,7 @@ use crate::model::Diagnostic;
 
 pub(crate) fn parse(path: &str, raw: &str) -> Result<Vec<Node>, Diagnostic> {
     let mut parser = Parser {
+        path,
         raw,
         pos: 0,
         nodes: 0,
@@ -19,7 +20,7 @@ pub(crate) fn parse(path: &str, raw: &str) -> Result<Vec<Node>, Diagnostic> {
         parser.skip_blank();
     }
     if documents.is_empty() {
-        return Err(parser.error(path, "yaml document is empty"));
+        return Err(parser.error("yaml document is empty"));
     }
     Ok(documents)
 }
@@ -47,7 +48,7 @@ impl Parser<'_> {
                 break;
             }
             if line_indent > indent && entries.is_empty() {
-                return Err(self.error("", "unexpected indented mapping"));
+                return Err(self.error("unexpected indented mapping"));
             }
             if self.starts_with("- ") {
                 break;
@@ -57,14 +58,14 @@ impl Parser<'_> {
                 .iter()
                 .any(|(existing, _)| existing.decoded == key.decoded)
             {
-                return Err(self.error("", format!("duplicate YAML key {}", key.decoded)));
+                return Err(self.error(format!("duplicate YAML key {}", key.decoded)));
             }
             self.skip_spaces();
             if !self.consume(':') {
-                return Err(self.error("", "expected ':' after mapping key"));
+                return Err(self.error("expected ':' after mapping key"));
             }
             self.skip_spaces();
-            let value = self.parse_value(indent, depth)?;
+            let value = self.parse_value(indent, depth, false)?;
             entries.push((key, value));
             self.skip_blank();
         }
@@ -90,7 +91,7 @@ impl Parser<'_> {
                 break;
             }
             self.skip_spaces();
-            items.push(self.parse_value(indent, depth)?);
+            items.push(self.parse_value(indent, depth, true)?);
             self.skip_blank();
         }
         Ok(Node::Sequence {
@@ -100,38 +101,27 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_value(&mut self, parent_indent: usize, depth: usize) -> Result<Node, Diagnostic> {
+    /// `inline_mapping` is true only after a sequence dash: `- id: x` opens a
+    /// mapping, while `key: a: b` keeps `a: b` as the scalar text of `key`.
+    fn parse_value(
+        &mut self,
+        parent_indent: usize,
+        depth: usize,
+        inline_mapping: bool,
+    ) -> Result<Node, Diagnostic> {
         self.budget(depth)?;
         if self.starts_with("! ")
             || self.starts_with("!!")
             || self.peek() == Some('&')
             || self.peek() == Some('*')
         {
-            return Err(self.error("", "YAML tags and aliases are not executed"));
+            return Err(self.error("YAML tags and aliases are not executed"));
         }
         if self.starts_with("|") || self.starts_with(">") {
             return self.parse_block_scalar();
         }
-        if self.starts_with("[]") {
-            let start = self.pos;
-            self.pos += 2;
-            return Ok(Node::Sequence {
-                items: Vec::new(),
-                start,
-                end: self.pos,
-            });
-        }
-        if self.starts_with("{}") {
-            let start = self.pos;
-            self.pos += 2;
-            return Ok(Node::Mapping {
-                entries: Vec::new(),
-                start,
-                end: self.pos,
-            });
-        }
         if self.peek() == Some('[') || self.peek() == Some('{') {
-            return Err(self.error("", "flow YAML collections are not admitted"));
+            return self.parse_flow(depth);
         }
         if self.at_line_end() {
             self.skip_blank();
@@ -147,7 +137,7 @@ impl Parser<'_> {
             }
             return self.parse_block(child_indent, depth + 1);
         }
-        if self.looks_like_mapping_start() {
+        if inline_mapping && self.looks_like_mapping_start() {
             let indent = self
                 .next_content_indent()
                 .map_or(0, |(line_indent, _)| line_indent);
@@ -198,10 +188,10 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_quoted(&mut self) -> Result<Scalar, Diagnostic> {
+    pub(super) fn parse_quoted(&mut self) -> Result<Scalar, Diagnostic> {
         let quote = self
             .peek()
-            .ok_or_else(|| self.error("", "unterminated scalar"))?;
+            .ok_or_else(|| self.error("unterminated scalar"))?;
         let start = self.pos;
         self.pos += 1;
         let mut decoded = String::new();
@@ -225,12 +215,12 @@ impl Parser<'_> {
             }
             decoded.push(character);
         }
-        Err(self.error("", "unterminated quoted scalar"))
+        Err(self.error("unterminated quoted scalar"))
     }
 
     fn take_escape(&mut self) -> Result<char, Diagnostic> {
         let Some(character) = self.peek() else {
-            return Err(self.error("", "unterminated escape"));
+            return Err(self.error("unterminated escape"));
         };
         self.pos += character.len_utf8();
         Ok(match character {
@@ -239,7 +229,7 @@ impl Parser<'_> {
             't' => '\t',
             '\\' | '"' | '/' => character,
             'u' => self.take_hex_escape()?,
-            _ => return Err(self.error("", "unsupported quoted escape")),
+            _ => return Err(self.error("unsupported quoted escape")),
         })
     }
 
@@ -251,18 +241,17 @@ impl Parser<'_> {
             .filter(|slice| slice.len() == 4 && slice.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .ok_or_else(|| {
                 if self.raw.get(start..).is_none_or(|rest| rest.len() < 4) {
-                    self.error("", "truncated \\u escape")
+                    self.error("truncated \\u escape")
                 } else {
-                    self.error("", "invalid \\u escape")
+                    self.error("invalid \\u escape")
                 }
             })?;
-        let value =
-            u32::from_str_radix(hex, 16).map_err(|_| self.error("", "invalid \\u escape"))?;
+        let value = u32::from_str_radix(hex, 16).map_err(|_| self.error("invalid \\u escape"))?;
         self.pos = start + 4;
-        char::from_u32(value).ok_or_else(|| self.error("", "invalid \\u scalar"))
+        char::from_u32(value).ok_or_else(|| self.error("invalid \\u scalar"))
     }
 
-    fn empty_scalar(&self) -> Node {
+    pub(super) fn empty_scalar(&self) -> Node {
         Node::Scalar(Scalar {
             decoded: String::new(),
             raw_start: self.pos,

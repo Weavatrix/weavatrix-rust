@@ -26,6 +26,7 @@ pub(super) fn trace(state: &RepositoryState, args: &Value) -> Result<Value, Stri
             owner_kinds: &["mermaid.element", "mermaid.diagram"],
             incoming,
             revision,
+            join: None,
         },
     );
     if let Some(object) = report.as_object_mut() {

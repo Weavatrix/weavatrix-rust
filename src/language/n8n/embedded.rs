@@ -44,10 +44,7 @@ pub(super) fn collect(
         if shadowed {
             continue;
         }
-        let Some(name) = node.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(owner) = workflow.nodes.iter().find(|item| item.name == name) else {
+        let Some(owner) = expressions::owner_of(workflow, node) else {
             continue;
         };
         let owner_key = owner.key.clone();

@@ -13,7 +13,9 @@ pub(super) fn bind_expression(
 ) {
     workflow.coverage.expressions_seen += 1;
     let refs = node_refs(expression);
+    let mut unresolved = false;
     if refs.is_empty() && has_dynamic_node(expression) {
+        unresolved = true;
         workflow.domains.push(DomainRecord {
             owner: owner.to_owned(),
             name: "unresolved:dynamic_node".into(),
@@ -22,15 +24,13 @@ pub(super) fn bind_expression(
             span: span.clone(),
         });
     }
-    let mut resolved_any = false;
     for reference in refs {
         let config_only = matches!(reference.selector.as_str(), "params" | "isExecuted");
-        if let Some(target) = workflow
+        let mut targets = workflow
             .nodes
             .iter()
-            .find(|node| node.name == reference.name)
-        {
-            resolved_any = true;
+            .filter(|node| node.name == reference.name);
+        if let (Some(target), None) = (targets.next(), targets.next()) {
             workflow.links.push(LinkRecord {
                 from: owner.to_owned(),
                 to: target.key.clone(),
@@ -43,6 +43,8 @@ pub(super) fn bind_expression(
                 detail: reference.selector.clone(),
             });
         } else {
+            // No node, or several nodes sharing the display name.
+            unresolved = true;
             workflow.domains.push(DomainRecord {
                 owner: owner.to_owned(),
                 name: format!("unresolved:{}", reference.name),
@@ -69,21 +71,18 @@ pub(super) fn bind_expression(
             });
         }
     }
-    if resolved_any {
+    // Resolved means nothing in the expression was left unattributed, so
+    // `resolved < seen` always has an `unresolved:` label behind it.
+    if !unresolved {
         workflow.coverage.expressions_resolved += 1;
     }
     if current_input(expression) {
-        workflow.links.push(LinkRecord {
-            from: owner.to_owned(),
-            to: owner.to_owned(),
-            kind: depends_on_output(),
-            span: span.clone(),
-            detail: "current input".into(),
-        });
+        // `$json` reads whatever feeds the main input. The connection already
+        // records that dependency, so no owner-to-owner edge (a false cycle).
         for field in current_fields(expression) {
             workflow.domains.push(DomainRecord {
                 owner: owner.to_owned(),
-                name: format!("$json.{field}"),
+                name: field,
                 kind: NodeKind::Column,
                 relation: reads_field(),
                 span: span.clone(),
@@ -121,6 +120,19 @@ mod tests {
         assert_eq!(second[0].field.as_deref(), Some("id"));
         assert!(has_dynamic_node("$(prefix + suffix).item.json.id"));
         assert!(!has_dynamic_node("$('Load Customer').item.json[fieldName]"));
+    }
+
+    #[test]
+    fn legacy_node_and_items_refs_resolve() {
+        let node = node_refs("$node[\"Legacy Src\"].json.body.id");
+        assert_eq!(node[0].name, "Legacy Src");
+        assert_eq!(node[0].field.as_deref(), Some("body.id"));
+        let items = node_refs("$items(\"Legacy Src\")[0].json.x");
+        assert_eq!(items[0].name, "Legacy Src");
+        assert_eq!(items[0].field.as_deref(), Some("x"));
+        let all = node_refs("$('Legacy Src').all()[0].json.z");
+        assert_eq!(all[0].selector, "all");
+        assert_eq!(all[0].field.as_deref(), Some("z"));
     }
 
     #[test]

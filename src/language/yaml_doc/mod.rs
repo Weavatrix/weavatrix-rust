@@ -1,6 +1,7 @@
 //! Source-aware YAML subset used by Dify exports. Not a second `.yml` adapter.
 
 mod block;
+mod flow;
 mod parse;
 mod scan;
 mod value;
@@ -62,6 +63,86 @@ mod tests {
             "{}",
             error.message
         );
+    }
+
+    #[test]
+    fn quoted_scalars_with_colons_and_hashes_stay_scalars() {
+        let raw = "a: \"note: with colon\"\nb: 'time 10:30'\nc: \"x # y\" # tail\n\
+d: 'it''s: fine'\ne: \"esc \\\": q\"\nf: Answer in JSON: {{#s1.q#}}\n\
+items:\n- \"k: v\": 1\n- 'plain: text'\n";
+        let docs = parse("quoted.yml", raw).unwrap();
+        let text = |key: &str| {
+            docs[0]
+                .get(key)
+                .and_then(|node| node.as_str())
+                .map(str::to_owned)
+        };
+        assert_eq!(text("a").as_deref(), Some("note: with colon"));
+        assert_eq!(text("b").as_deref(), Some("time 10:30"));
+        assert_eq!(text("c").as_deref(), Some("x # y"));
+        assert_eq!(text("d").as_deref(), Some("it's: fine"));
+        assert_eq!(text("e").as_deref(), Some("esc \": q"));
+        assert_eq!(text("f").as_deref(), Some("Answer in JSON: {{#s1.q#}}"));
+        let items = docs[0].get("items").and_then(|node| node.items()).unwrap();
+        assert_eq!(
+            items[0].get("k: v").and_then(|node| node.as_str()),
+            Some("1")
+        );
+        assert_eq!(items[1].as_str(), Some("plain: text"));
+    }
+
+    #[test]
+    fn flow_collections_of_scalars_parse() {
+        let raw = "allowed-tools: [Read, Glob, \"Bash(ls *)\"]\nempty: []\n\
+meta: {name: x, tags: [a, b], url: http://h:1/p}\nnone: {}\n";
+        let docs = parse("SKILL.md", raw).unwrap();
+        let tools = docs[0]
+            .get("allowed-tools")
+            .and_then(|node| node.items())
+            .unwrap();
+        let names = tools
+            .iter()
+            .filter_map(|node| node.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["Read", "Glob", "Bash(ls *)"]);
+        assert!(
+            docs[0]
+                .get("empty")
+                .and_then(|node| node.items())
+                .is_some_and(<[_]>::is_empty)
+        );
+        let meta = docs[0].get("meta").unwrap();
+        assert_eq!(meta.get("name").and_then(|node| node.as_str()), Some("x"));
+        assert_eq!(
+            meta.get("url").and_then(|node| node.as_str()),
+            Some("http://h:1/p")
+        );
+        assert_eq!(
+            meta.get("tags")
+                .and_then(|node| node.items())
+                .map(<[_]>::len),
+            Some(2)
+        );
+        assert!(
+            docs[0]
+                .get("none")
+                .and_then(|node| node.entries())
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn parse_errors_name_the_file_and_line() {
+        let error = parse("apps/bad.yml", "a: 1\nb: [x, y\n").unwrap_err();
+        let span = error.span.expect("a parse error carries a span");
+        assert_eq!(span.file, "apps/bad.yml");
+        assert!(
+            error.message.starts_with("apps/bad.yml:"),
+            "{}",
+            error.message
+        );
+        let trailing = parse("apps/bad.yml", "a: 1\nb: [x] y\n").unwrap_err();
+        assert_eq!(trailing.span.map(|span| span.start.line), Some(2));
     }
 
     #[test]

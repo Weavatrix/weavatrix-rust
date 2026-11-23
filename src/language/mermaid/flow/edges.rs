@@ -1,4 +1,5 @@
 use super::lex::Scanner;
+use super::link::take_link;
 use super::model::{Diagram, Element, MAX_EDGES, Relation};
 use super::span::span_for;
 
@@ -18,7 +19,7 @@ pub(super) fn parse_statement(
     let Some(mut sources) = parse_node_list(path, raw, scanner, diagram, group) else {
         return StatementResult::Invalid;
     };
-    while let Some(edge) = take_edge(scanner) {
+    while let Some(edge) = take_link(scanner) {
         let Some(targets) = parse_node_list(path, raw, scanner, diagram, group) else {
             return StatementResult::Invalid;
         };
@@ -106,75 +107,6 @@ fn parse_node(
         group: group.cloned(),
     });
     Some(id)
-}
-
-struct EdgeTok {
-    start: usize,
-    label: String,
-    marker: String,
-}
-
-fn take_edge(scanner: &mut Scanner<'_>) -> Option<EdgeTok> {
-    scanner.skip_ws();
-    let start = scanner.absolute();
-    if scanner.eat("-->") {
-        return Some(labeled(scanner, start, "arrow"));
-    }
-    if scanner.eat("-.->") || scanner.eat("-.-") {
-        return Some(labeled(scanner, start, "dotted"));
-    }
-    if scanner.eat("==>") || scanner.eat("===") {
-        return Some(labeled(scanner, start, "thick"));
-    }
-    if scanner.eat("---") || scanner.eat("--") {
-        if scanner.eat(">") {
-            return Some(labeled(scanner, start, "arrow"));
-        }
-        if let Some(label) = take_inline_label(scanner) {
-            scanner.eat("-->");
-            scanner.eat(">");
-            return Some(EdgeTok {
-                start,
-                label,
-                marker: "arrow".into(),
-            });
-        }
-        return Some(EdgeTok {
-            start,
-            label: String::new(),
-            marker: "line".into(),
-        });
-    }
-    None
-}
-
-fn labeled(scanner: &mut Scanner<'_>, start: usize, marker: &str) -> EdgeTok {
-    let label = if scanner.eat("|") {
-        take_until(scanner, '|').unwrap_or_default()
-    } else {
-        String::new()
-    };
-    scanner.eat("|");
-    EdgeTok {
-        start,
-        label,
-        marker: marker.to_owned(),
-    }
-}
-
-fn take_inline_label(scanner: &mut Scanner<'_>) -> Option<String> {
-    scanner.skip_ws();
-    if scanner.starts_with("-->") || scanner.starts_with(">") {
-        return None;
-    }
-    let rest = scanner.rest();
-    let end = rest.find("-->").or_else(|| rest.find('\n'))?;
-    if end == 0 {
-        return None;
-    }
-    let label = rest[..end].trim().to_owned();
-    scanner.bump(end);
-    Some(label)
 }
 
 fn take_shape(scanner: &mut Scanner<'_>) -> Option<String> {

@@ -45,19 +45,29 @@ pub(super) fn has_n8n_shape(value: &Value) -> bool {
     }
 }
 
-/// Structure-first recognition. `nodes` + `connections` alone is not enough.
+/// Structure-first recognition. `nodes` + `connections` alone is not enough:
+/// every connection group is an object of output slots, and at least one node
+/// carries an n8n type (a `package.node` name) or a `typeVersion`.
 #[must_use]
 pub(super) fn is_workflow(value: &Value) -> bool {
     let Some(nodes) = value.get("nodes").and_then(Value::as_array) else {
         return false;
     };
-    let Some(connections) = value.get("connections") else {
+    let Some(Value::Object(connections)) = value.get("connections") else {
         return false;
     };
-    if !connections.is_object() {
+    if !connections.iter().all(|(_, group)| group.is_object()) {
         return false;
     }
-    !nodes.is_empty() && nodes.iter().any(is_node)
+    !nodes.is_empty() && nodes.iter().any(is_node) && nodes.iter().any(n8n_typed)
+}
+
+fn n8n_typed(node: &Value) -> bool {
+    node.get("typeVersion").is_some()
+        || node
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind.contains('.'))
 }
 
 #[must_use]
@@ -86,6 +96,15 @@ mod tests {
         let value = json!({
             "nodes": [{"id": 1}],
             "connections": {"left": "right"}
+        });
+        assert!(!is_workflow(&value));
+    }
+
+    #[test]
+    fn plain_graph_json_is_not_a_workflow() {
+        let value = json!({
+            "nodes": [{"id": 1, "name": "alpha", "type": "circle"}],
+            "connections": {"alpha": ["beta"]}
         });
         assert!(!is_workflow(&value));
     }

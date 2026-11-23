@@ -1,10 +1,10 @@
-use super::super::model::{
-    AppRecord, DomainRecord, LinkRecord, binds_input, depends_on_output, reads_variable,
-};
+use super::super::model::{AppRecord, DomainRecord, LinkRecord, depends_on_output};
 use super::resolve_selector_target;
 use crate::language::yaml_doc::{self, Node, Scalar};
-use weavatrix_graph::NodeKind;
+use weavatrix_graph::{EdgeKind, NodeKind};
 
+/// Every scalar except documentary text can carry a `{{#node.field#}}`
+/// marker: prompts, answers, URLs, headers, bodies, tool parameter values.
 pub(super) fn walk_executable_scalars(node: &Node, visit: &mut impl FnMut(&Scalar)) {
     match node {
         Node::Scalar(scalar) => visit(scalar),
@@ -15,10 +15,7 @@ pub(super) fn walk_executable_scalars(node: &Node, visit: &mut impl FnMut(&Scala
         }
         Node::Mapping { entries, .. } => {
             for (key, value) in entries {
-                if documentary_key(&key.decoded) {
-                    continue;
-                }
-                if executable_key(&key.decoded) || nested_executable_key(&key.decoded) {
+                if !documentary_key(&key.decoded) {
                     walk_executable_scalars(value, visit);
                 }
             }
@@ -26,40 +23,35 @@ pub(super) fn walk_executable_scalars(node: &Node, visit: &mut impl FnMut(&Scala
     }
 }
 
-fn documentary_key(key: &str) -> bool {
+pub(super) fn documentary_key(key: &str) -> bool {
     matches!(
         key,
-        "title" | "desc" | "description" | "about" | "label" | "type" | "name"
+        "title"
+            | "desc"
+            | "description"
+            | "about"
+            | "label"
+            | "type"
+            | "name"
+            | "placeholder"
+            | "hint"
+            | "tooltip"
     )
 }
 
-fn executable_key(key: &str) -> bool {
-    matches!(
-        key,
-        "prompt"
-            | "text"
-            | "query"
-            | "instruction"
-            | "code"
-            | "template"
-            | "jinja2"
-            | "context"
-            | "vision"
-            | "answer"
-            | "content"
-            | "system"
-            | "user"
-            | "message"
-            | "prefix"
-            | "suffix"
-    )
-}
-
-fn nested_executable_key(key: &str) -> bool {
-    matches!(
-        key,
-        "prompt_template" | "messages" | "prompts" | "variables" | "items" | "outputs"
-    )
+/// A selector or marker whose first segment names no node in this app.
+pub(super) fn unresolved(
+    owner: &str,
+    name: &str,
+    span: weavatrix_graph::SourceSpan,
+) -> DomainRecord {
+    DomainRecord {
+        owner: owner.to_owned(),
+        name: format!("unresolved:{name}"),
+        kind: NodeKind::Unknown,
+        relation: EdgeKind::Configures,
+        span,
+    }
 }
 
 pub(super) fn bind_markers(
@@ -89,12 +81,15 @@ pub(super) fn bind_markers(
                     span: span.clone(),
                     detail: inner.to_owned(),
                 });
+            } else {
+                record.domains.push(unresolved(owner, inner, span.clone()));
             }
+            // Evidence label only: the bound link above is the walkable edge.
             record.domains.push(DomainRecord {
                 owner: owner.to_owned(),
                 name: format!("marker:{inner}"),
                 kind: NodeKind::Column,
-                relation: reads_variable(),
+                relation: EdgeKind::Configures,
                 span,
             });
         }
@@ -133,7 +128,7 @@ pub(super) fn bind_template_locals(
                 owner: owner.to_owned(),
                 name: format!("template:{name}"),
                 kind: NodeKind::Binding,
-                relation: binds_input(),
+                relation: EdgeKind::Configures,
                 span: yaml_doc::span_for(path, raw, scalar.raw_start, scalar.raw_end),
             });
         }

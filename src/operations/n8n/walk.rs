@@ -32,6 +32,10 @@ pub(super) fn trace(state: &RepositoryState, args: &Value) -> Result<Value, Stri
             owner_kinds: &["n8n.node", "n8n.workflow"],
             incoming,
             revision,
+            join: Some(domain_walk::Join {
+                ref_kind: "n8n.workflow_ref",
+                entry: "entry:executeWorkflow",
+            }),
         },
     );
     if let Some(object) = report.as_object_mut() {

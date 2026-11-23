@@ -53,6 +53,9 @@ pub(super) struct Relation {
 pub(super) enum Completeness {
     Full,
     Partial,
+    /// A sequence, class, state, ER, or other non-flowchart diagram: listed,
+    /// but its body is not read as flowchart statements.
+    Unsupported,
 }
 
 impl Completeness {
@@ -60,6 +63,7 @@ impl Completeness {
         match self {
             Self::Full => "full",
             Self::Partial => "partial",
+            Self::Unsupported => "unsupported",
         }
     }
 }

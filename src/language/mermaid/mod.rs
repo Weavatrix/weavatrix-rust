@@ -11,6 +11,8 @@ mod facts;
 mod flowchart;
 #[path = "flow/lex.rs"]
 mod lex;
+#[path = "flow/link.rs"]
+mod link;
 mod model;
 #[path = "flow/regions.rs"]
 mod regions;

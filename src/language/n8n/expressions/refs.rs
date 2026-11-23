@@ -71,39 +71,19 @@ pub(super) fn env_or_var(expression: &str) -> Vec<String> {
 
 fn take_node_ref(source: &str, tokens: &[Token], start: usize) -> Option<(NodeRef, usize)> {
     let dollar = skip_trivia(tokens, start)?;
-    if tokens[dollar].text(source) != "$" {
-        return None;
-    }
-    let after_dollar = skip_trivia(tokens, dollar + 1)?;
-    let text = tokens[after_dollar].text(source);
-    let (name, cursor) = if text == "(" {
-        let literal = skip_trivia(tokens, after_dollar + 1)?;
-        if tokens[literal].kind != TokenKind::String {
-            return None;
+    // `$('X')`, and the legacy `$node["X"]` / `$items("X")`, which a
+    // JavaScript tokenizer reads as the single identifiers `$node`/`$items`.
+    let (name, cursor) = match tokens[dollar].text(source) {
+        "$node" | "$items" => literal_argument(source, tokens, dollar + 1)?,
+        "$" => {
+            let after_dollar = skip_trivia(tokens, dollar + 1)?;
+            match tokens[after_dollar].text(source) {
+                "(" => literal_argument(source, tokens, after_dollar)?,
+                "node" | "items" => literal_argument(source, tokens, after_dollar + 1)?,
+                _ => return None,
+            }
         }
-        let close = skip_trivia(tokens, literal + 1)?;
-        if tokens[close].text(source) != ")" {
-            return None;
-        }
-        (unquote(tokens[literal].text(source))?, close + 1)
-    } else if text == "node" || text == "items" {
-        let open = skip_trivia(tokens, after_dollar + 1)?;
-        let opener = tokens[open].text(source);
-        if opener != "[" && opener != "(" {
-            return None;
-        }
-        let literal = skip_trivia(tokens, open + 1)?;
-        if tokens[literal].kind != TokenKind::String {
-            return None;
-        }
-        let close = skip_trivia(tokens, literal + 1)?;
-        let closer = tokens[close].text(source);
-        if closer != "]" && closer != ")" {
-            return None;
-        }
-        (unquote(tokens[literal].text(source))?, close + 1)
-    } else {
-        return None;
+        _ => return None,
     };
     let (selector, field, dynamic_key, next) = trail(source, tokens, cursor);
     Some((
@@ -121,6 +101,25 @@ fn take_node_ref(source: &str, tokens: &[Token], start: usize) -> Option<(NodeRe
     ))
 }
 
+/// `("Name")` or `["Name"]` starting at the first non-trivia token from `start`.
+fn literal_argument(source: &str, tokens: &[Token], start: usize) -> Option<(String, usize)> {
+    let open = skip_trivia(tokens, start)?;
+    let closer = match tokens[open].text(source) {
+        "(" => ")",
+        "[" => "]",
+        _ => return None,
+    };
+    let literal = skip_trivia(tokens, open + 1)?;
+    if tokens[literal].kind != TokenKind::String {
+        return None;
+    }
+    let close = skip_trivia(tokens, literal + 1)?;
+    if tokens[close].text(source) != closer {
+        return None;
+    }
+    Some((unquote(tokens[literal].text(source))?, close + 1))
+}
+
 fn trail(source: &str, tokens: &[Token], start: usize) -> (String, Option<String>, bool, usize) {
     let mut cursor = start;
     let mut selector = "node-ref".to_owned();
@@ -129,6 +128,11 @@ fn trail(source: &str, tokens: &[Token], start: usize) -> (String, Option<String
     let mut dynamic_key = false;
     let mut seen_json = false;
     while let Some(index) = skip_trivia(tokens, cursor) {
+        if tokens[index].text(source) == "[" && !seen_json {
+            // An item index such as `.all()[0]` or `$items("X")[0]`.
+            cursor = skip_brackets(source, tokens, index);
+            continue;
+        }
         if tokens[index].text(source) == "[" && seen_json {
             if let Some(literal) = skip_trivia(tokens, index + 1)
                 && tokens[literal].kind == TokenKind::String

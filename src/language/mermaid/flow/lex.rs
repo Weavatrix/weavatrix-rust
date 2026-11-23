@@ -61,15 +61,6 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    pub(super) fn skip_newline(&mut self) {
-        if self.peek_char() == Some('\r') {
-            self.bump(1);
-        }
-        if self.peek_char() == Some('\n') {
-            self.bump(1);
-        }
-    }
-
     pub(super) fn take_ident(&mut self) -> Option<String> {
         self.skip_ws();
         if self.peek_char() == Some('"') || self.peek_char() == Some('\'') {
@@ -81,9 +72,16 @@ impl<'a> Scanner<'a> {
         if !first.is_ascii_alphabetic() && first != '_' {
             return None;
         }
+        // An inner hyphen joins `my-node`; a hyphen before `-`, `.`, `>` or a
+        // space starts a link, so `A-->B` is `A`, a link, and `B`.
         let mut length = first.len_utf8();
-        for character in chars {
-            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
+        let mut chars = chars.peekable();
+        while let Some(character) = chars.next() {
+            let joins = character == '-'
+                && chars
+                    .peek()
+                    .is_some_and(|next| next.is_ascii_alphanumeric() || *next == '_');
+            if character.is_ascii_alphanumeric() || character == '_' || joins {
                 length += character.len_utf8();
             } else {
                 break;

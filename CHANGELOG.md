@@ -214,6 +214,18 @@
   others) or a `skills/` directory at the repository root is recognised as
   a native manifest, and its package is the repository root rather than the
   overlay directory itself.
+- n8n: a `workflow_id:` reference is a join point (`n8n.workflow_ref`), not
+  a workflow, so n8n_inventory no longer lists it; n8n_trace lands a call or
+  `settings.errorWorkflow` hop on the providing export's entry node, and a
+  reference nothing provides says so. Containment binds exact locators, an
+  `onError: continueErrorOutput` node's last output is its error path, a
+  model, tool or memory attached to an agent configures it instead of
+  flowing into it, and a connection to a missing or ambiguous display name
+  is named. A walk reports `depth` only when something lies beyond it, and
+  parallel arrows that differ only in detail stay separate. Mermaid reads
+  every link form (`-.->`, `==>`, `~~~`, `o`/`x` heads, inline text), and a
+  non-flowchart diagram keeps its own kind. Dify reads selectors on every
+  node type and assigner writes; YAML flow collections are parsed.
 
 ## 2.17.17 - 2026-11-13
 

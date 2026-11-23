@@ -53,6 +53,8 @@ pub(super) struct NodeRecord {
     pub type_version: String,
     pub semantics: NodeSemantics,
     pub span: SourceSpan,
+    /// `onError: continueErrorOutput`: the last main output is the error path.
+    pub error_output: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +95,13 @@ pub(super) struct DomainRecord {
 #[must_use]
 pub(super) fn workflow_kind() -> NodeKind {
     NodeKind::custom("n8n.workflow").unwrap_or(NodeKind::Module)
+}
+
+/// A `workflow_id:` reference shared by a caller and the export that provides
+/// the id. It is a join point, never a workflow of its own.
+#[must_use]
+pub(super) fn workflow_ref_kind() -> NodeKind {
+    NodeKind::custom("n8n.workflow_ref").unwrap_or(NodeKind::Module)
 }
 
 #[must_use]

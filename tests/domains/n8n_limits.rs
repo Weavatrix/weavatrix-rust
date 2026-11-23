@@ -39,11 +39,19 @@ fn unknown_community_node_keeps_structure_and_marks_limits() {
 #[test]
 fn missing_subworkflow_is_not_declared_deleted() {
     let (_fixture, mut engine) = engine();
+    // The reference is a join point, not a workflow of its own: the inventory
+    // does not list it, the caller still names it, and the trace says that
+    // no export provides it.
     let inventory = tools::call(&mut engine, "n8n_inventory", json!({})).unwrap();
     let text = dump(&inventory);
-    assert!(
-        text.contains("wf-not-provided") || text.contains("subworkflow:database:wf-not-provided")
-    );
+    assert!(!text.contains("wf-not-provided"), "{text}");
+    assert!(!text.to_ascii_lowercase().contains("deleted"));
+    let context =
+        tools::call(&mut engine, "n8n_context", json!({"label": "Call Missing"})).unwrap();
+    assert!(dump(&context).contains("workflow_id:wf-not-provided"));
+    let trace = tools::call(&mut engine, "n8n_trace", json!({"label": "Call Missing"})).unwrap();
+    let text = dump(&trace);
+    assert!(text.contains("not provided by any export"), "{text}");
     assert!(!text.to_ascii_lowercase().contains("deleted"));
     assert!(
         engine

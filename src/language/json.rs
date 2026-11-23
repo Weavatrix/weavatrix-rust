@@ -50,15 +50,27 @@ impl LanguageAdapter for JsonAdapter {
         if let Err(error) = blazingly_json::from_str::<blazingly_json::Value>(&normalized) {
             let line = u32::try_from(error.line()).unwrap_or(u32::MAX).max(1);
             let column = u32::try_from(error.column()).unwrap_or(u32::MAX).max(1);
+            let span = SourceSpan::new(
+                source.path,
+                SourcePosition::new(line, column),
+                SourcePosition::new(line, column.saturating_add(1)),
+            );
             facts.diagnostics.push(Diagnostic {
                 code: "json.syntax".to_owned(),
                 message: error.to_string(),
-                span: Some(SourceSpan::new(
-                    source.path,
-                    SourcePosition::new(line, column),
-                    SourcePosition::new(line, column.saturating_add(1)),
-                )),
+                span: Some(span.clone()),
             });
+            // An n8n-shaped export that does not parse is a workflow the
+            // n8n tools cannot list; say so where they report diagnostics.
+            if super::n8n::looks_promising(json) {
+                facts.diagnostics.push(Diagnostic {
+                    code: "n8n.invalid_json".to_owned(),
+                    message: format!(
+                        "n8n-shaped JSON does not parse, so no workflow is listed: {error}"
+                    ),
+                    span: Some(span),
+                });
+            }
         }
         Ok(facts)
     }

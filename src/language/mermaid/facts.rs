@@ -1,9 +1,7 @@
 use super::model::{
     Diagram, declared_architecture, diagram_kind, element_kind, group_kind, meta_kind,
 };
-use crate::language::{
-    BoundEdgeFact, DomainFact, FileFacts, ReferenceFact, SymbolFact, SymbolLocator,
-};
+use crate::language::{BoundEdgeFact, DomainFact, FileFacts, SymbolFact, SymbolLocator};
 use std::collections::BTreeMap;
 use weavatrix_graph::{EdgeKind, NodeKind, SourceSpan};
 
@@ -37,10 +35,11 @@ fn emit_diagram(facts: &mut FileFacts, path: &str, diagram: &Diagram) {
     locators.insert(diagram.key.clone(), owner.clone());
     for group in &diagram.groups {
         let group_symbol = symbol(&group.id, group_kind(), group.span.clone());
-        locators.insert(group.id.clone(), locator(&group_symbol));
+        let group_locator = locator(&group_symbol);
         facts
-            .references
-            .push(contains(&owner, &group.id, group.span.clone()));
+            .bound_edges
+            .push(contains(&owner, &group_locator, group.span.clone()));
+        locators.insert(group.id.clone(), group_locator);
         facts.symbols.push(group_symbol);
         push_named(
             facts,
@@ -53,10 +52,11 @@ fn emit_diagram(facts: &mut FileFacts, path: &str, diagram: &Diagram) {
     }
     for element in &diagram.elements {
         let element_symbol = symbol(&element.id, element_kind(), element.span.clone());
-        locators.insert(element.id.clone(), locator(&element_symbol));
+        let element_locator = locator(&element_symbol);
         facts
-            .references
-            .push(contains(&owner, &element.id, element.span.clone()));
+            .bound_edges
+            .push(contains(&owner, &element_locator, element.span.clone()));
+        locators.insert(element.id.clone(), element_locator.clone());
         facts.symbols.push(element_symbol);
         push_named(
             facts,
@@ -70,8 +70,8 @@ fn emit_diagram(facts: &mut FileFacts, path: &str, diagram: &Diagram) {
             && let Some(group_loc) = locators.get(group)
         {
             facts
-                .references
-                .push(contains(group_loc, &element.id, element.span.clone()));
+                .bound_edges
+                .push(contains(group_loc, &element_locator, element.span.clone()));
         }
     }
     for relation in &diagram.relations {
@@ -127,14 +127,15 @@ fn locator(symbol: &SymbolFact) -> SymbolLocator {
     }
 }
 
-fn contains(owner: &SymbolLocator, name: &str, span: SourceSpan) -> ReferenceFact {
-    ReferenceFact {
-        name: name.to_owned(),
+/// Containment binds exact locators: two fences of one file may reuse an id,
+/// and a name-resolved reference would be ambiguous and drop both children.
+fn contains(owner: &SymbolLocator, child: &SymbolLocator, span: SourceSpan) -> BoundEdgeFact {
+    BoundEdgeFact {
+        from: owner.clone(),
+        to: child.clone(),
         kind: EdgeKind::Contains,
-        receiver: None,
-        qualified: false,
         span,
-        owner: Some(owner.clone()),
+        detail: "declared in this diagram".to_owned(),
     }
 }
 

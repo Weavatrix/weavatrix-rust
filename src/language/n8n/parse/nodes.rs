@@ -1,6 +1,7 @@
 use super::locations;
 use super::model::{
     DomainRecord, WorkflowRecord, calls_workflow, configured_with, handles_error, uses_credential,
+    workflow_ref_kind,
 };
 use super::redaction;
 use blazingly_json::Value;
@@ -14,19 +15,17 @@ pub(super) fn collect(workflow: &mut WorkflowRecord, nodes: &[Value], root: &Val
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
     {
+        // settings.errorWorkflow joins the same `workflow_id:` node as a call.
         workflow.domains.push(DomainRecord {
             owner: workflow.key.clone(),
-            name: format!("errorWorkflow:{id}"),
-            kind: NodeKind::custom("n8n.workflow").unwrap_or(NodeKind::Module),
+            name: format!("workflow_id:{id}"),
+            kind: workflow_ref_kind(),
             relation: handles_error(),
             span: span.clone(),
         });
     }
     for node in nodes {
-        let Some(name) = node.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(owner) = workflow.nodes.iter().find(|item| item.name == name) else {
+        let Some(owner) = super::expressions::owner_of(workflow, node) else {
             continue;
         };
         let owner_key = owner.key.clone();
@@ -208,20 +207,18 @@ fn subworkflow(
         .and_then(|options| options.get("waitForSubWorkflow"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    // One reference per call. A database id joins the `workflow_id:` node that
+    // the providing export also owns; the other sources stay labelled refs.
     let target = match source {
-        "database" => parameters
-            .get("workflowId")
-            .and_then(workflow_id)
-            .map(|id| {
-                workflow.domains.push(DomainRecord {
-                    owner: owner.to_owned(),
-                    name: format!("workflow_id:{id}"),
-                    kind: NodeKind::custom("n8n.workflow").unwrap_or(NodeKind::Module),
-                    relation: calls_workflow(),
-                    span: span.clone(),
-                });
-                format!("subworkflow:database:{id}")
-            }),
+        "database" => Some(
+            parameters
+                .get("workflowId")
+                .and_then(workflow_id)
+                .map_or_else(
+                    || "subworkflow:unresolved".to_owned(),
+                    |id| format!("workflow_id:{id}"),
+                ),
+        ),
         "localFile" => Some("subworkflow:localFile:unmapped".to_owned()),
         "parameter" => Some("subworkflow:embedded:classified".to_owned()),
         "url" => parameters
@@ -234,7 +231,7 @@ fn subworkflow(
         workflow.domains.push(DomainRecord {
             owner: owner.to_owned(),
             name,
-            kind: NodeKind::custom("n8n.workflow").unwrap_or(NodeKind::Module),
+            kind: workflow_ref_kind(),
             relation: calls_workflow(),
             span: span.clone(),
         });

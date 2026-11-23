@@ -1,9 +1,8 @@
 use super::model::{
     DomainBatch, DomainRecord, LinkRecord, WorkflowRecord, node_kind, port_kind, workflow_kind,
+    workflow_ref_kind,
 };
-use crate::language::{
-    BoundEdgeFact, DomainFact, FileFacts, ReferenceFact, SymbolFact, SymbolLocator,
-};
+use crate::language::{BoundEdgeFact, DomainFact, FileFacts, SymbolFact, SymbolLocator};
 use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{EdgeKind, NodeKind, SourceSpan};
 
@@ -15,20 +14,17 @@ pub(super) fn to_file_facts(path: &str, batch: &DomainBatch) -> FileFacts {
     let mut locators = BTreeMap::<String, SymbolLocator>::new();
     for workflow in &batch.workflows {
         let workflow_symbol = symbol(&workflow.name, workflow_kind(), workflow.span.clone());
-        locators.insert(workflow.key.clone(), locator(&workflow_symbol));
+        let workflow_locator = locator(&workflow_symbol);
+        locators.insert(workflow.key.clone(), workflow_locator.clone());
         facts.symbols.push(workflow_symbol);
         identity_domains(&mut facts, workflow);
         for node in &workflow.nodes {
             let node_symbol = symbol(&node.name, node_kind(), node.span.clone());
-            locators.insert(node.key.clone(), locator(&node_symbol));
-            facts.references.push(reference(
-                &workflow.name,
-                workflow_kind(),
-                &workflow.span,
-                &node.name,
-                EdgeKind::Contains,
-                node.span.clone(),
-            ));
+            let node_locator = locator(&node_symbol);
+            facts
+                .bound_edges
+                .push(contains(&workflow_locator, &node_locator, &node.span));
+            locators.insert(node.key.clone(), node_locator);
             facts.symbols.push(node_symbol);
             if !node.id.is_empty() {
                 facts.domains.push(DomainFact {
@@ -88,9 +84,11 @@ pub(super) fn to_file_facts(path: &str, batch: &DomainBatch) -> FileFacts {
 
 fn identity_domains(facts: &mut FileFacts, workflow: &WorkflowRecord) {
     if let Some(id) = &workflow.id {
+        // The provider side of the shared `workflow_id:` join node; callers
+        // reach it through `calls_workflow` and `handles_error_with`.
         facts.domains.push(DomainFact {
             name: format!("workflow_id:{id}"),
-            kind: workflow_kind(),
+            kind: workflow_ref_kind(),
             relation: EdgeKind::Configures,
             span: workflow.span.clone(),
             owner: Some(SymbolLocator {
@@ -140,15 +138,16 @@ fn emit_ports(
     }
     for (port, node_name, span) in ports {
         let port_symbol = symbol(&port, port_kind(), span.clone());
-        locators.insert(port.clone(), locator(&port_symbol));
-        facts.references.push(reference(
-            &node_name,
-            node_kind(),
-            &span,
-            &port,
-            EdgeKind::Contains,
-            span.clone(),
-        ));
+        let port_locator = locator(&port_symbol);
+        let node_locator = SymbolLocator {
+            name: node_name,
+            kind: node_kind(),
+            span: span.clone(),
+        };
+        facts
+            .bound_edges
+            .push(contains(&node_locator, &port_locator, &span));
+        locators.insert(port.clone(), port_locator);
         facts.symbols.push(port_symbol);
     }
 }
@@ -167,11 +166,13 @@ fn emit_link(facts: &mut FileFacts, locators: &BTreeMap<String, SymbolLocator>, 
         span: link.span.clone(),
         detail: link.detail.clone(),
     });
+    // The bound edge above is the relation; this label is evidence only, so it
+    // must not add a second walkable `flows_to`/`depends_on_output` hop.
     if !link.detail.is_empty() {
         facts.domains.push(DomainFact {
             name: format!("link:{}", link.detail),
             kind: NodeKind::Unknown,
-            relation: link.kind.clone(),
+            relation: EdgeKind::Configures,
             span: link.span.clone(),
             owner: Some(from.clone()),
         });
@@ -218,24 +219,14 @@ fn locator(symbol: &SymbolFact) -> SymbolLocator {
     }
 }
 
-fn reference(
-    owner_name: &str,
-    owner_kind: NodeKind,
-    owner_span: &SourceSpan,
-    name: &str,
-    kind: EdgeKind,
-    span: SourceSpan,
-) -> ReferenceFact {
-    ReferenceFact {
-        name: name.to_owned(),
-        kind,
-        receiver: None,
-        qualified: false,
-        span,
-        owner: Some(SymbolLocator {
-            name: owner_name.to_owned(),
-            kind: owner_kind,
-            span: owner_span.clone(),
-        }),
+/// Containment binds exact locators; a name lookup is ambiguous when two
+/// nodes share a display name and would drop both children.
+fn contains(owner: &SymbolLocator, child: &SymbolLocator, span: &SourceSpan) -> BoundEdgeFact {
+    BoundEdgeFact {
+        from: owner.clone(),
+        to: child.clone(),
+        kind: EdgeKind::Contains,
+        span: span.clone(),
+        detail: "declared in this workflow".to_owned(),
     }
 }

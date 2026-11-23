@@ -1,3 +1,4 @@
+use super::join::{Join, joined};
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -18,15 +19,31 @@ pub(super) struct Adjacency {
 }
 
 #[derive(Clone)]
-struct Hop {
-    from: String,
-    to: String,
-    relation: String,
-    detail: String,
+pub(super) struct Hop {
+    pub from: String,
+    pub to: String,
+    pub relation: String,
+    pub detail: String,
+}
+
+impl Hop {
+    fn key(&self) -> (String, String, String, String) {
+        (
+            self.from.clone(),
+            self.to.clone(),
+            self.relation.clone(),
+            self.detail.clone(),
+        )
+    }
 }
 
 impl Adjacency {
-    pub(super) fn build(state: &RepositoryState, port_kind: &str, owner_kinds: &[&str]) -> Self {
+    pub(super) fn build(
+        state: &RepositoryState,
+        port_kind: &str,
+        owner_kinds: &[&str],
+        join: Option<Join<'_>>,
+    ) -> Self {
         let kinds = state
             .graph()
             .nodes()
@@ -37,6 +54,7 @@ impl Adjacency {
             .iter()
             .map(|kind| (*kind).to_owned())
             .collect::<BTreeSet<_>>();
+        let landings = join.map(|join| super::join::landings(state, join, &owners));
         let mut outgoing = BTreeMap::<String, Vec<Hop>>::new();
         let mut incoming = BTreeMap::<String, Vec<Hop>>::new();
         let mut children = BTreeMap::<String, Vec<String>>::new();
@@ -61,11 +79,13 @@ impl Adjacency {
                 relation: edge.kind.as_str().to_owned(),
                 detail: edge.provenance.detail.clone().unwrap_or_default(),
             };
-            outgoing
-                .entry(hop.from.clone())
-                .or_default()
-                .push(hop.clone());
-            incoming.entry(hop.to.clone()).or_default().push(hop);
+            for hop in joined(hop, edge.kind == EdgeKind::Configures, landings.as_ref()) {
+                outgoing
+                    .entry(hop.from.clone())
+                    .or_default()
+                    .push(hop.clone());
+                incoming.entry(hop.to.clone()).or_default().push(hop);
+            }
         }
         Self {
             outgoing,
@@ -145,6 +165,24 @@ impl Adjacency {
     }
 }
 
+/// The walk reached the depth limit at `id`: is anything left unexplored?
+fn more_beyond(
+    index: &Adjacency,
+    id: &str,
+    relation: &str,
+    incoming: bool,
+    expanded: &BTreeSet<String>,
+    witnessed: &BTreeSet<(String, String, String, String)>,
+) -> bool {
+    index.expand(id).iter().any(|next| {
+        !expanded.contains(next)
+            && index
+                .hops(next, incoming)
+                .iter()
+                .any(|hop| hop.relation == relation && !witnessed.contains(&hop.key()))
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn walk_relation(
     index: &Adjacency,
@@ -157,7 +195,9 @@ pub(super) fn walk_relation(
     reasons: &mut BTreeSet<&'static str>,
 ) {
     let mut expanded = BTreeSet::<String>::new();
-    let mut witnessed = BTreeSet::<(String, String, String)>::new();
+    // Parallel arrows differ only in detail (`request` and `cancel`), so the
+    // detail is part of the key.
+    let mut witnessed = BTreeSet::<(String, String, String, String)>::new();
     let mut queue = VecDeque::new();
     for seed in index.expand(start) {
         queue.push_back((seed, 0_usize));
@@ -185,12 +225,7 @@ pub(super) fn walk_relation(
             } else {
                 hop_edge.to.as_str()
             };
-            let key = (
-                hop_edge.from.clone(),
-                hop_edge.to.clone(),
-                hop_edge.relation.clone(),
-            );
-            if witnessed.insert(key) {
+            if witnessed.insert(hop_edge.key()) {
                 if steps.len() >= max_edges {
                     reasons.insert("max_edges");
                     return;
@@ -204,7 +239,9 @@ pub(super) fn walk_relation(
                 }));
             }
             if hop + 1 >= depth {
-                reasons.insert("depth");
+                if more_beyond(index, next, relation, incoming, &expanded, &witnessed) {
+                    reasons.insert("depth");
+                }
                 continue;
             }
             for next in index.expand(next) {

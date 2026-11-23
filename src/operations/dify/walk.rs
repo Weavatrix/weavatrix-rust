@@ -36,6 +36,7 @@ pub(super) fn trace(state: &RepositoryState, args: &Value) -> Result<Value, Stri
             owner_kinds: &["dify.node", "dify.app"],
             incoming,
             revision,
+            join: None,
         },
     );
     if let Some(object) = report.as_object_mut() {

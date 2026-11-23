@@ -4,7 +4,7 @@ use super::super::model::{
 };
 use super::resolve_selector_target;
 use crate::language::yaml_doc::{self, Node};
-use weavatrix_graph::NodeKind;
+use weavatrix_graph::{EdgeKind, NodeKind};
 
 pub(super) fn walk_selectors(
     record: &mut AppRecord,
@@ -22,8 +22,53 @@ pub(super) fn walk_selectors(
         Some("template-transform") => template(record, owner, data, path, raw),
         Some("end" | "answer") => end_outputs(record, owner, data, path, raw),
         Some("iteration") => iteration(record, owner, data, path, raw),
-        _ => {}
+        _ => generic(record, owner, data, path, raw),
     }
+}
+
+/// Every other node type (if-else conditions, knowledge-retrieval queries,
+/// tool parameters, code and LLM variables, aggregators): any `*_selector`
+/// key is a selector, and so is any list of strings whose first segment names
+/// a node of this app or a `sys`/`conversation`/`env` scope.
+fn generic(record: &mut AppRecord, owner: &str, data: &Node, path: &str, raw: &str) {
+    match data {
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                let key = key.decoded.as_str();
+                if super::scan::documentary_key(key) || key == "model_selector" {
+                    continue;
+                }
+                if key.ends_with("_selector") && segments(value).is_some() {
+                    selector_role(record, owner, Some(value), depends_on_output(), path, raw);
+                } else {
+                    generic(record, owner, value, path, raw);
+                }
+            }
+        }
+        Node::Sequence { items, .. } => {
+            let known = segments(data)
+                .and_then(|parts| parts.first().copied())
+                .is_some_and(|head| {
+                    matches!(head, "sys" | "conversation" | "env")
+                        || record.nodes.iter().any(|node| node.id == head)
+                });
+            if known {
+                selector_role(record, owner, Some(data), depends_on_output(), path, raw);
+                return;
+            }
+            for item in items {
+                generic(record, owner, item, path, raw);
+            }
+        }
+        Node::Scalar(_) => {}
+    }
+}
+
+/// The string segments of a selector list of at least two plain strings.
+fn segments(node: &Node) -> Option<Vec<&str>> {
+    let items = node.items()?;
+    let parts = items.iter().filter_map(Node::as_str).collect::<Vec<_>>();
+    (parts.len() >= 2 && parts.len() == items.len()).then_some(parts)
 }
 
 fn assigner(record: &mut AppRecord, owner: &str, data: &Node, path: &str, raw: &str) {
@@ -79,7 +124,7 @@ fn template(record: &mut AppRecord, owner: &str, data: &Node, path: &str, raw: &
             owner: owner.to_owned(),
             name: format!("binding:{local}"),
             kind: NodeKind::Binding,
-            relation: binds_input(),
+            relation: EdgeKind::Configures,
             span: yaml_doc::span_for(path, raw, binding.range().0, binding.range().1),
         });
         selector_role(
@@ -154,16 +199,21 @@ fn selector_role(
         record.links.push(LinkRecord {
             from: owner.to_owned(),
             to: target,
-            kind: relation.clone(),
+            kind: relation,
             span: span.clone(),
             detail: name.clone(),
         });
+    } else {
+        record
+            .domains
+            .push(super::scan::unresolved(owner, &name, span.clone()));
     }
+    // Evidence label only: the bound link above is the walkable edge.
     record.domains.push(DomainRecord {
         owner: owner.to_owned(),
         name: format!("selector:{name}"),
         kind: NodeKind::Column,
-        relation,
+        relation: EdgeKind::Configures,
         span,
     });
 }

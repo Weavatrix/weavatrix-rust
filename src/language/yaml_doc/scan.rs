@@ -1,9 +1,11 @@
+use super::value::span_for;
 use crate::model::Diagnostic;
 
 pub(super) const MAX_DEPTH: usize = 64;
 pub(super) const MAX_NODES: usize = 20_000;
 
 pub(super) struct Parser<'a> {
+    pub path: &'a str,
     pub raw: &'a str,
     pub pos: usize,
     pub nodes: usize,
@@ -121,14 +123,23 @@ impl Parser<'_> {
         self.raw[self.pos..].starts_with("-\n") || self.raw[self.pos..] == *"-"
     }
 
+    /// A sequence item such as `- id: start` opens a mapping on its own line.
+    /// A quoted scalar opens one only when its closing quote is followed by
+    /// `: `; a colon inside the quotes (`"note: x"`, `'10:30'`) is text.
     pub(super) fn looks_like_mapping_start(&self) -> bool {
         let line = self.raw[self.pos..].split('\n').next().unwrap_or("");
         let trimmed = line.trim_end();
         if trimmed.is_empty() {
             return false;
         }
-        if trimmed.starts_with('\'') || trimmed.starts_with('"') {
-            return trimmed.contains(':');
+        if trimmed.starts_with(['\'', '"']) {
+            let Some(end) = quoted_len(trimmed) else {
+                return false;
+            };
+            return trimmed[end..]
+                .trim_start_matches([' ', '\t'])
+                .strip_prefix(':')
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']));
         }
         let Some((key, rest)) = trimmed.split_once(':') else {
             return false;
@@ -139,23 +150,53 @@ impl Parser<'_> {
     pub(super) fn budget(&mut self, depth: usize) -> Result<(), Diagnostic> {
         self.nodes += 1;
         if depth > MAX_DEPTH || self.nodes > MAX_NODES {
-            return Err(self.error("", "YAML nesting or node budget exceeded"));
+            return Err(self.error("YAML nesting or node budget exceeded"));
         }
         Ok(())
     }
 
-    #[allow(clippy::unused_self)]
-    pub(super) fn error(&self, path: &str, message: impl Into<String>) -> Diagnostic {
+    /// A parse failure names the file and the line it stopped on.
+    pub(super) fn error(&self, message: impl Into<String>) -> Diagnostic {
+        let at = self.pos.min(self.raw.len());
+        let span = span_for(self.path, self.raw, at, at.saturating_add(1));
         Diagnostic {
             code: "yaml.limit".into(),
-            message: if path.is_empty() {
+            message: format!(
+                "{}:{}:{}: {}",
+                self.path,
+                span.start.line,
+                span.start.column,
                 message.into()
-            } else {
-                format!("{path}: {}", message.into())
-            },
-            span: None,
+            ),
+            span: Some(span),
         }
     }
+}
+
+/// Byte length of the quoted scalar that starts `text`, closing quote
+/// included. Double quotes honour `\` escapes and single quotes `''`.
+fn quoted_len(text: &str) -> Option<usize> {
+    let mut chars = text.char_indices().peekable();
+    let (_, quote) = chars.next()?;
+    let mut escaped = false;
+    while let Some((index, character)) = chars.next() {
+        if quote == '"' {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                return Some(index + 1);
+            }
+        } else if character == '\'' {
+            if chars.peek().map(|(_, next)| *next) == Some('\'') {
+                chars.next();
+                continue;
+            }
+            return Some(index + 1);
+        }
+    }
+    None
 }
 
 fn at_line_start(raw: &str, index: usize) -> bool {
