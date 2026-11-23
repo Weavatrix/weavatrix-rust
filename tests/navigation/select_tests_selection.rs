@@ -52,6 +52,47 @@ fn changed_files_select_dependent_and_name_convention_suites() {
 }
 
 #[test]
+fn the_default_depth_reaches_a_suite_five_imports_away() {
+    let fixture = Fixture::new();
+    fixture.write("lib/alpha.js", "export const alpha = 1;\n");
+    for (name, previous) in [
+        ("bravo", "alpha"),
+        ("charlie", "bravo"),
+        ("delta", "charlie"),
+        ("echo", "delta"),
+    ] {
+        fixture.write(
+            &format!("lib/{name}.js"),
+            &format!(
+                "import {{ {previous} }} from './{previous}.js';\nexport const {name} = {previous};\n"
+            ),
+        );
+    }
+    fixture.write(
+        "tests/journey.test.js",
+        "import { echo } from '../lib/echo.js';\ntest('journey', () => echo);\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let mut selected = |args| {
+        let report = tools::call(&mut engine, "select_tests", args).unwrap();
+        report["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|test| test["path"] == "tests/journey.test.js")
+    };
+
+    assert!(
+        selected(json!({"files": ["lib/alpha.js"]})),
+        "default depth 6 follows alpha <- bravo <- charlie <- delta <- echo <- journey"
+    );
+    assert!(
+        !selected(json!({"files": ["lib/alpha.js"], "depth": 3})),
+        "an explicit depth 3 stops before the suite"
+    );
+}
+
+#[test]
 fn changed_test_files_select_themselves_and_ranking_prefers_proximity() {
     let fixture = Fixture::new();
     fixture.write("src/lib.js", "export const value = 1;\n");

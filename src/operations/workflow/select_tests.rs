@@ -49,7 +49,7 @@ pub(in crate::operations) fn select_tests(
     } else {
         change::worktree_changes(state, args, requested)?
     };
-    let depth = optional_u64(args, "depth")?.unwrap_or(3).clamp(1, 6);
+    let depth = optional_u64(args, "depth")?.unwrap_or(6).clamp(1, 6);
     let max_nodes = optional_u64(args, "max_nodes")?
         .unwrap_or(200)
         .clamp(1, 2_000);

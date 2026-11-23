@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- select_tests follows reverse dependencies to depth 6 by default (was 3).
+  Now that a barrel import reaches only the modules that provide its names,
+  a suite that calls a deep module through a crate or package root sits
+  4 to 6 hops away, so depth 3 missed it. `depth` still accepts 1 to 6.
 - verify_architecture: an import through a re-exporting barrel (a JavaScript
   `export { x } from`, a Rust `pub use`) gets an import edge only to the
   modules that provide the names it imports, so `import { a } from
