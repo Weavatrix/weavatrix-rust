@@ -58,6 +58,23 @@
   its first match when `token_budget` is below one match and names the cut in
   `limits`.
 
+- The scan honours `.git/info/exclude` (including a linked worktree's shared
+  one) and the global `core.excludesFile` at a work tree root, as Git does,
+  and `scan_exclusions` names what they and the directory policy left out.
+  `find_duplicates` compares exactly the graph scanner's files: when the
+  clone scanner's own walk of the root would read more, it runs on the
+  largest directories whose walk does not (`statistics.detector_runs`), so
+  agent worktree copies no longer push the default call over the candidate
+  limit or hide the main tree's pairs. Nothing is written to disk for it. A
+  detector limit is reported as a limit, and skipped over-common buckets are
+  counted in `statistics`.
+- Production views treat `testdata`/`__fixtures__` directories, benchmark and
+  result data files, and Rust files only a `#[cfg(test)] mod` declares as
+  non-product: `module_map`, `list_communities` (both views),
+  `get_community`, `architecture_inventory` components, `god_nodes` and
+  `hot_path_review` fan-in, which now counts only visible callers.
+  `graph_stats` adds `non_product_node_kinds`; `include_non_product: true`
+  still shows everything.
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
   `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,

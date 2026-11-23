@@ -1,13 +1,16 @@
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
 
-/// The bounded list of directories the scan's directory policy pruned
-/// although they hold files the analyzer reads everywhere else.
+/// The bounded list of directories the scan left out although they hold
+/// files the analyzer reads everywhere else: the ones the directory policy
+/// pruned, and the ones only Git's machine-local exclusions removed
+/// (`git_info_exclude`, `git_global_excludes`).
 ///
 /// The policy itself is fixed and stated in the tool description, so it is
-/// not repeated in every answer. A directory Git already ignores (ignore
-/// files, `.git/info/exclude`, the global excludes file) is not listed: that
-/// exclusion is the repository's choice, not a silent one.
+/// not repeated in every answer. A directory the repository's own ignore
+/// files exclude is not listed: that is the repository's visible choice.
+/// `.git/info/exclude` and the global excludes file are not in the
+/// repository, so what they remove is named here.
 pub(in crate::operations) fn scan_exclusions(state: &RepositoryState) -> Value {
     let found = state.scan_exclusions();
     let directories = found

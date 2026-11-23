@@ -1,7 +1,7 @@
 #![cfg(feature = "clone")]
 //! `find_duplicates` reads the files the graph reads: a nested `build/`
-//! module is compared, and a copy inside an agent worktree is dropped and
-//! counted rather than silently missing.
+//! module is compared, and neither an agent worktree copy nor a directory
+//! that only `.git/info/exclude` hides is read at all.
 
 use crate::support::GitFixture;
 use blazingly_json::{Value, json};
@@ -60,10 +60,34 @@ fn a_nested_build_module_is_compared_and_worktree_copies_are_counted() {
         "{report}"
     );
     assert_eq!(report["statistics"]["nested_output_files"], 1, "{report}");
-    assert!(
-        report["suppressed"]["policy_excluded_pairs"]
-            .as_u64()
-            .is_some_and(|count| count > 0),
+    // The worktree copy is not read at all: the detector runs where its walk
+    // reads only the graph's files, and says so.
+    assert_eq!(report["statistics"]["source_files"], 3, "{report}");
+    assert_eq!(report["statistics"]["detector_runs"], 1, "{report}");
+    assert_eq!(report["statistics"]["fragment_only_files"], 0, "{report}");
+    assert!(report["suppressed"].get("policy_excluded_pairs").is_none());
+}
+
+#[test]
+fn a_directory_only_git_info_exclude_hides_is_not_compared() {
+    let fixture = GitFixture::new();
+    fixture.write("src/a.js", BODY);
+    fixture.write("src/c/d.js", BODY);
+    // Excluded for Git through .git/info/exclude only, not by the policy.
+    fixture.write("copies/one/a.js", BODY);
+    fixture.write("copies/two/a.js", BODY);
+    fixture.write(".git/info/exclude", "/copies/\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(
+        &mut engine,
+        "find_duplicates",
+        json!({"min_tokens": 20, "top_n": 50}),
+    )
+    .unwrap();
+    assert_eq!(
+        pair_paths(&report),
+        vec![("src/a.js".to_owned(), "src/c/d.js".to_owned())],
         "{report}"
     );
+    assert_eq!(report["statistics"]["source_files"], 2, "{report}");
 }

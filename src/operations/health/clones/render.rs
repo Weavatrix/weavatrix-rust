@@ -47,25 +47,49 @@ pub(super) fn report(
     })
 }
 
-/// States where the clone scanner's file set and the graph's differ, only
-/// when they did on this run.
-pub(super) fn policy_scope(report: &mut Value, policy_pairs: usize, nested_files: usize) {
-    if policy_pairs > 0
-        && let Some(suppressed) = report.get_mut("suppressed").and_then(Value::as_object_mut)
-    {
-        suppressed.insert("policy_excluded_pairs".to_owned(), json!(policy_pairs));
-        suppressed.insert(
-            "policy_detail".to_owned(),
-            json!("pairs with a side under an agent worktree or another directory the scan policy prunes are dropped, not counted in pairs; the clone scanner still reads those files, so statistics.source_files includes them"),
+/// How the single-repository call covered the graph's files.
+#[derive(Clone, Copy)]
+pub(super) struct RunScope {
+    /// Repository-detector runs; one, at the root, unless the root's clone
+    /// walk would read files the graph does not.
+    pub(super) runs: usize,
+    /// The only run is the repository root itself.
+    pub(super) at_root: bool,
+    pub(super) nested_files: usize,
+    pub(super) loose_files: usize,
+}
+
+/// States how this run was bounded, only when it was: nested output and
+/// loose files compared by fragment only, detector runs split below the root,
+/// and token sequences too common to pair on.
+pub(super) fn scope(report: &mut Value, statistics: &CloneStatistics, scope: RunScope) {
+    let Some(object) = report.get_mut("statistics").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if !scope.at_root || scope.loose_files > 0 {
+        object.insert("detector_runs".to_owned(), json!(scope.runs));
+        object.insert("fragment_only_files".to_owned(), json!(scope.loose_files));
+        object.insert(
+            "detector_runs_detail".to_owned(),
+            json!("the clone scanner cannot skip what the graph excludes (agent worktrees, .git/info/exclude), so it ran on the largest directories whose walk reads only graph files; files outside them, and pairs across two runs, are compared by function fragment only, without exact token-window blocks"),
         );
     }
-    if nested_files > 0
-        && let Some(statistics) = report.get_mut("statistics").and_then(Value::as_object_mut)
-    {
-        statistics.insert("nested_output_files".to_owned(), json!(nested_files));
-        statistics.insert(
+    let nested_files = scope.nested_files;
+    if nested_files > 0 {
+        object.insert("nested_output_files".to_owned(), json!(nested_files));
+        object.insert(
             "nested_output_detail".to_owned(),
             json!("files under nested build/dist/coverage directories, which the clone scanner skips by name, compared by function fragment only, without exact token-window blocks"),
+        );
+    }
+    let skipped = statistics
+        .suppressed_buckets
+        .saturating_add(statistics.suppressed_exact_buckets);
+    if skipped > 0 {
+        object.insert("skipped_common_buckets".to_owned(), json!(skipped));
+        object.insert(
+            "skipped_common_detail".to_owned(),
+            json!("a fingerprint or exact token window found in more than 128 places is not used to pair code (detector limit max_bucket_size); a clone made only of such common sequences is not reported"),
         );
     }
 }

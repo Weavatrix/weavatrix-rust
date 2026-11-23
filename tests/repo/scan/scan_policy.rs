@@ -140,12 +140,17 @@ fn search_code_reads_the_files_the_graph_reads() {
 }
 
 #[test]
-fn the_probe_skips_what_git_excludes_and_reads_names_exactly() {
+fn git_local_excludes_are_honoured_and_named_and_names_are_read_exactly() {
     let fixture = GitFixture::new();
     fixture.write("src/app.js", "export const app = 1\n");
     // Excluded for Git through .git/info/exclude only, as agent tools do it.
+    // That file is not in the repository, so the exclusion is named.
     fixture.write(".worktrees/copy/src/app.js", "export const app = 1\n");
-    fixture.write(".git/info/exclude", "/.worktrees/\n");
+    fixture.write("scratch/notes.js", "export const notes = 5\n");
+    fixture.write(".git/info/exclude", "/.worktrees/\n/scratch/\n");
+    // The repository's own .gitignore is its visible choice: not listed.
+    fixture.write("private/keep.js", "export const kept = 6\n");
+    fixture.write(".gitignore", "/private/\n");
     // The policy names `build` exactly; `Build/` is read on every platform.
     fixture.write("Build/cap.js", "export const cap = 2\n");
     // A nested agent worktree is pruned and named.
@@ -154,15 +159,17 @@ fn the_probe_skips_what_git_excludes_and_reads_names_exactly() {
     let mut engine = Weavatrix::open(&fixture.root).unwrap();
     assert!(has_node(&mut engine, "Build/cap.js"));
     assert!(!has_node(&mut engine, "tools/.claude/worktrees/a/x.js"));
+    assert!(!has_node(&mut engine, "scratch/notes.js"));
+    assert!(!has_node(&mut engine, "private/keep.js"));
     let stats = tools::call(&mut engine, "graph_stats", json!({})).unwrap();
     assert_eq!(
         stats["scan_exclusions"],
         json!({
-            "directories": [{
-                "path": "tools/.claude/worktrees",
-                "reason": "agent_worktree",
-                "candidate_files": 1
-            }],
+            "directories": [
+                {"path": ".worktrees", "reason": "agent_worktree", "candidate_files": 1},
+                {"path": "scratch", "reason": "git_info_exclude", "candidate_files": 1},
+                {"path": "tools/.claude/worktrees", "reason": "agent_worktree", "candidate_files": 1}
+            ],
             "truncated": false
         }),
         "{stats}"

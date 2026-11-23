@@ -107,6 +107,8 @@ pub fn stats(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "edges": state.graph().edge_count(),
         "build_ms": state.build_time().as_secs_f64() * 1000.0,
         "node_kinds": census.kinds,
+        // Tests, fixtures and data files: product kinds are node_kinds minus these.
+        "non_product_node_kinds": views::non_product_node_kinds(state),
         "relations": census.relations,
         "evidence": census.evidence,
         "evidence_unit": "edges",
