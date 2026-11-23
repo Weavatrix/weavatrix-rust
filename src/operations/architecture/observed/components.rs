@@ -1,6 +1,5 @@
 use crate::engine::RepositoryState;
 use crate::operations::architecture::contract;
-use crate::operations::health::is_non_product;
 use std::collections::BTreeMap;
 use weavatrix_graph::NodeKind;
 
@@ -18,13 +17,14 @@ pub(super) fn collect(
     declaration: Option<&blazingly_json::Value>,
 ) -> Vec<Component> {
     let repository_id = repository_id(state);
+    let scope = crate::operations::graph::views::ProductScope::new(state);
     let mut groups = BTreeMap::<String, Vec<String>>::new();
     for node in state.graph().nodes() {
         if node.kind != NodeKind::File {
             continue;
         }
         let path = node.label.replace('\\', "/");
-        if is_non_product(&path) || path.starts_with(".weavatrix/") {
+        if scope.excludes_path(&path) || path.starts_with(".weavatrix/") {
             continue;
         }
         groups.entry(folder(&path)).or_default().push(path);

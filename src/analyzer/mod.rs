@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod framework_tests;
+mod git_excludes;
 mod imports;
 mod mounts;
 mod pipeline;

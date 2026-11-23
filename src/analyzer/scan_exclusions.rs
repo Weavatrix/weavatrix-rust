@@ -1,17 +1,20 @@
-//! Bounded evidence of what the shared directory policy keeps out of a scan.
+//! Bounded evidence of what a scan kept out without the repository saying so.
 //!
 //! The scanner prunes a policy directory without reading it, so a scan
 //! report cannot say what it skipped. This probe looks for policy-named
-//! directories beside the directories the scan did walk, drops the ones Git
-//! already ignores (ignore files, `.git/info/exclude`, the global excludes
-//! file), and counts the files in each that the analyzer would otherwise read.
+//! directories beside the directories the scan did walk, and for directories
+//! there that only Git's machine-local exclusions (`.git/info/exclude`, the
+//! global excludes file) remove. It drops the ones the repository's own
+//! ignore files already exclude, a choice anyone reading the repository can
+//! see, and counts the files in each that the analyzer would otherwise read.
 //! Names are compared exactly, as the scanner's rules are: on a
 //! case-insensitive file system `Build/` is read, so it is not listed.
 
+use super::git_excludes;
 use super::scan_policy::{AGENT_WORKTREES, ANY_DEPTH, ROOT_ONLY, directory_reason};
 use std::collections::BTreeSet;
 use std::path::Path;
-use weavatrix_scan::{RepositoryMatch, RepositoryMatcher, ScanOptions};
+use weavatrix_scan::ScanOptions;
 
 const MAX_LISTED: usize = 20;
 const MAX_PROBED_DIRECTORIES: usize = 20_000;
@@ -42,34 +45,40 @@ pub(super) fn probe(
     options: &ScanOptions,
 ) -> ScanExclusions {
     let (walked, mut truncated) = walked_directories(scanned);
-    let mut candidates = present(root, &walked.into_iter().collect::<Vec<_>>());
+    let mut repository = git_excludes::repository_matcher(root, options);
+    let mut candidates = present(root, &walked.iter().cloned().collect::<Vec<_>>())
+        .into_iter()
+        .filter(|(directory, name)| exactly_named(&root.join(directory), name))
+        .map(|(directory, name)| {
+            let relative = join(&directory, name);
+            let reason = reason(&relative, directory.is_empty());
+            (relative, reason)
+        })
+        .chain(git_excludes::excluded_directories(
+            root,
+            &walked,
+            options,
+            &mut repository,
+        ))
+        .collect::<Vec<_>>();
     candidates.sort();
-    let mut matcher = None::<Option<RepositoryMatcher>>;
+    candidates.dedup_by(|left, right| left.0 == right.0);
     let mut found = Vec::new();
-    for (directory, name) in candidates {
+    for (relative, reason) in candidates {
         if found.len() == MAX_LISTED {
             truncated = true;
             break;
         }
-        if !exactly_named(&root.join(&directory), name) {
-            continue;
-        }
-        let at_root = directory.is_empty();
-        let relative = join(&directory, name);
         let absolute = root.join(&relative);
-        let ignored = matcher
-            .get_or_insert_with(|| git_matcher(root, options))
-            .as_mut()
-            .is_some_and(|matcher| {
-                matcher.matched(&absolute, true).ok() == Some(RepositoryMatch::Ignore)
-            });
-        if ignored {
+        // The repository's own ignore files are its visible choice; Git's
+        // local exclusions are not in the repository, so they are listed.
+        if git_excludes::ignores(&mut repository, &absolute) {
             continue;
         }
         let (candidate_files, capped) = count_candidates(&absolute, &relative, selects);
         if candidate_files > 0 {
             found.push(ExcludedDirectory {
-                reason: reason(&relative, at_root),
+                reason,
                 path: relative,
                 candidate_files,
                 truncated: capped,
@@ -170,19 +179,6 @@ fn reason(relative: &str, at_root: bool) -> &'static str {
     }
     let name = relative.rsplit('/').next().unwrap_or(relative);
     directory_reason(name, at_root).unwrap_or("policy")
-}
-
-/// Git's own ignore sources, without the policy overrides: those would
-/// report every probed directory as ignored.
-fn git_matcher(root: &Path, options: &ScanOptions) -> Option<RepositoryMatcher> {
-    let mut options = options.clone();
-    options.override_rules.clear();
-    options.ignore_policy = options
-        .ignore_policy
-        .clone()
-        .with_git_exclude(true)
-        .with_git_global(true);
-    RepositoryMatcher::with_options(root, &options).ok()
 }
 
 fn count_candidates(

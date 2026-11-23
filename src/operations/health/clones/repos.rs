@@ -21,7 +21,7 @@ pub(super) fn across(_state: &RepositoryState, args: &Value) -> Result<Value, St
     let (fragments, files) = super::sources::collect(&repos, declarative);
     let mut detected = super::clone_detector(args)?
         .detect(&fragments)
-        .map_err(|error| error.to_string())?;
+        .map_err(super::clone_error)?;
     detected.statistics.source_files = files;
     detected.statistics.source_tokens = detected.statistics.tokens;
     let raw_families = detected.families.len();

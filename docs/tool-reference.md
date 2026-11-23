@@ -19,9 +19,14 @@ schemas are authoritative.
   `node_modules`, `target`, `vendor`, `.worktrees` and `.claude/worktrees`
   are skipped at any depth, `build`, `dist` and `coverage` only directly
   under the repository root. A nested `build/` is source; one the repository
-  ignores stays out through its own ignore files. `scan_exclusions.directories`
-  names, at most 20, skipped directories that hold files the graph would read
-  and that Git does not ignore itself (`path`, `reason`, `candidate_files`).
+  ignores stays out through its own ignore files. At a work tree root the walk
+  also honours `.git/info/exclude` and the global `core.excludesFile` as Git
+  does. `scan_exclusions.directories` names, at most 20, skipped directories
+  that hold files the graph would read and that the repository's own ignore
+  files do not exclude (`path`, `reason`, `candidate_files`); reason
+  `git_info_exclude` or `git_global_excludes` marks one only those files
+  remove. `non_product_node_kinds` counts test, fixture, data and cfg(test)
+  module nodes.
   `module_map` and `run_audit.scope` carry the same object only when it is
   not empty.
 - `get_node`, `get_neighbors`: exact nodes and typed direct relationships. The neighbor seed and each neighbor node are id, label, kind, language, and span unless `response_detail` is `full`. A compact row also carries direction, relation, and, when present, coupling and the call line. Test and classified neighbors stay out unless opted in.

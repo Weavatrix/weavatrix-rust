@@ -55,6 +55,46 @@ fn module_map_is_production_first_unless_non_product_is_requested() {
     assert!(tools::call(&mut engine, "module_map", json!({"top_n": "many"})).is_err());
 }
 
+/// A file only `#[cfg(test)] mod` pulls in, everything it declares, and
+/// benchmark result data are not product, whatever they are called.
+#[test]
+#[cfg(feature = "lang-rust")]
+fn cfg_test_modules_and_result_data_stay_out_of_production_views() {
+    let fixture = Fixture::new();
+    fixture.write("src/lib.rs", "pub mod core;\n#[cfg(test)]\nmod checks;\n");
+    fixture.write("src/core.rs", "pub fn run() -> u32 { 1 }\n");
+    fixture.write("src/checks.rs", "mod helpers;\nfn probe() -> u32 { 2 }\n");
+    fixture.write("src/checks/helpers.rs", "pub fn help() -> u32 { 3 }\n");
+    fixture.write("benchmark-results/run.json", "{\"ms\": 1}\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let modules = |engine: &mut Weavatrix, args: Value| {
+        call(engine, "module_map", args)["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["path"].as_str().unwrap().to_owned(),
+                    row["files"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        modules(&mut engine, json!({})),
+        vec![("src".to_owned(), json!(2))]
+    );
+    let all = modules(&mut engine, json!({"include_non_product": true}));
+    assert!(all.contains(&("src".to_owned(), json!(4))), "{all:?}");
+    assert!(
+        all.contains(&("benchmark-results".to_owned(), json!(1))),
+        "{all:?}"
+    );
+    let stats = call(&mut engine, "graph_stats", json!({}));
+    assert_eq!(stats["non_product_node_kinds"]["file"], 3, "{stats}");
+    assert_eq!(stats["node_kinds"]["file"], 5, "{stats}");
+}
+
 #[test]
 fn an_ambiguous_label_returns_candidates_instead_of_failing() {
     let fixture = same_name_repo();
