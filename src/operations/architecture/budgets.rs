@@ -94,41 +94,77 @@ pub(super) fn violations(state: &RepositoryState, value: &Value) -> Result<Vec<V
     }
 
     if let Some(maximum) = max_cycles {
-        let cycles = super::super::health::runtime_dependency_cycles(state.graph(), &json!({}))
-            .into_iter()
-            .filter(|cycle| {
-                cycle.iter().any(|member| {
-                    member
-                        .strip_prefix("file:")
-                        .is_some_and(|path| component_for(value, path).is_some())
-                })
-            })
-            .collect::<Vec<_>>();
-        let actual = u64::try_from(cycles.len()).unwrap_or(u64::MAX);
-        if actual > maximum {
-            let cycles_total = cycles.len();
-            let cycles = cycles
-                .into_iter()
-                .take(4)
-                .map(|cycle| cycle.into_iter().take(8).collect::<Vec<_>>())
-                .collect::<Vec<_>>();
-            insert(
-                &mut output,
-                "budget.runtimeCycles",
-                "budget.runtimeCycles",
-                maximum,
-                &json!({
-                    "kind": "runtime_cycles",
-                    "actual": actual,
-                    "maximum": maximum,
-                    "cycles": cycles,
-                    "cycles_truncated": cycles_total > cycles.len()
-                }),
-            );
-        }
+        cycle_violations(state, value, maximum, &mut output);
     }
 
     Ok(output.into_values().collect())
+}
+
+/// Members listed per cycle row; the fingerprint always covers all of them.
+const CYCLE_MEMBERS_SHOWN: usize = 16;
+
+/// One row per runtime cycle, fingerprinted by its sorted member set, so an
+/// exception or a baseline entry accepts exactly that cycle and never a
+/// cycle introduced later. A cycle an active exception accepts is always
+/// listed, so the exception is never reported stale; the others are listed
+/// when more of them remain than the budget allows.
+fn cycle_violations(
+    state: &RepositoryState,
+    value: &Value,
+    maximum: u64,
+    output: &mut BTreeMap<String, Value>,
+) {
+    let accepted = super::exceptions::review(value).accepted;
+    let cycles = super::super::health::runtime_dependency_cycles(state.graph(), &json!({}))
+        .into_iter()
+        .filter(|cycle| {
+            cycle.iter().any(|member| {
+                member
+                    .strip_prefix("file:")
+                    .is_some_and(|path| component_for(value, path).is_some())
+            })
+        })
+        .map(|mut cycle| {
+            cycle.sort();
+            cycle.dedup();
+            let fingerprint = stable_hash(&cycle_identity(&cycle));
+            (fingerprint, cycle)
+        })
+        .collect::<Vec<_>>();
+    let actual = u64::try_from(cycles.len()).unwrap_or(u64::MAX);
+    let unaccepted = cycles
+        .iter()
+        .filter(|(fingerprint, _)| !accepted.contains(fingerprint))
+        .count();
+    let over = u64::try_from(unaccepted).unwrap_or(u64::MAX) > maximum;
+    for (fingerprint, cycle) in cycles {
+        if !over && !accepted.contains(&fingerprint) {
+            continue;
+        }
+        let shown = cycle
+            .iter()
+            .take(CYCLE_MEMBERS_SHOWN)
+            .cloned()
+            .collect::<Vec<_>>();
+        insert(
+            output,
+            &cycle_identity(&cycle),
+            "budget.runtimeCycles",
+            maximum,
+            &json!({
+                "kind": "runtime_cycles",
+                "actual": actual,
+                "maximum": maximum,
+                "cycle": shown,
+                "cycle_members": cycle.len(),
+                "cycle_truncated": cycle.len() > shown.len()
+            }),
+        );
+    }
+}
+
+fn cycle_identity(sorted_members: &[String]) -> String {
+    format!("budget.runtimeCycles|{}", sorted_members.join("|"))
 }
 
 fn budget(value: &Value, key: &str) -> Option<u64> {

@@ -84,9 +84,81 @@ fn runtime_cycle_budget_blocks_with_cycle_evidence() {
     assert_eq!(cycle["evidence"]["actual"], 1);
     assert_eq!(cycle["evidence"]["maximum"], 0);
     assert_eq!(
-        cycle["evidence"]["cycles"],
-        json!([["file:src/a.ts", "file:src/b.ts"]])
+        cycle["evidence"]["cycle"],
+        json!(["file:src/a.ts", "file:src/b.ts"])
     );
+}
+
+/// One cycle and two cycles used to share the fingerprint 56a8c9f36dce35a5,
+/// so an exception written for one cycle accepted every later one.
+#[test]
+fn each_runtime_cycle_has_its_own_fingerprint_and_exception() {
+    let fixture = GitFixture::new();
+    let pair = |left: &str, right: &str| {
+        fixture.write(
+            &format!("src/{left}.ts"),
+            &format!("import {{ {right} }} from './{right}';\nexport function {left}() {{ return {right}(); }}\n"),
+        );
+        fixture.write(
+            &format!("src/{right}.ts"),
+            &format!("import {{ {left} }} from './{left}';\nexport function {right}() {{ return {left}(); }}\n"),
+        );
+    };
+    pair("a", "b");
+    fixture.write(".weavatrix/architecture.json", &contract(20, 10, 0));
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let one = tools::call(&mut engine, "verify_architecture", json!({})).unwrap();
+    let first = cycle_fingerprints(&one);
+    assert_eq!(first.len(), 1, "{one}");
+
+    pair("x", "y");
+    let mut accepted: Value = blazingly_json::from_str(&contract(20, 10, 0)).unwrap();
+    accepted["exceptions"] = json!([{"fingerprint": first[0], "reason": "one cycle accepted"}]);
+    fixture.write(
+        ".weavatrix/architecture.json",
+        &blazingly_json::to_string(&accepted).unwrap(),
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let two = tools::call(&mut engine, "verify_architecture", json!({})).unwrap();
+    assert_eq!(
+        two["state"], "BLOCKED",
+        "the second cycle is not excepted: {two}"
+    );
+    let fresh = cycle_fingerprints(&two);
+    assert_eq!(fresh.len(), 1, "{two}");
+    assert_ne!(fresh[0], first[0], "{two}");
+    assert_eq!(
+        two["new"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["fingerprint"] == fresh[0].as_str())
+            .unwrap()["evidence"]["cycle"],
+        json!(["file:src/x.ts", "file:src/y.ts"])
+    );
+    assert_eq!(two["excepted"][0]["fingerprint"], json!(first[0]), "{two}");
+    assert_eq!(two["exceptions_stale"], json!([]), "{two}");
+
+    // A budget of one leaves room for the cycle the exception does not cover.
+    accepted["budgets"]["runtimeCycles"] = json!(1);
+    fixture.write(
+        ".weavatrix/architecture.json",
+        &blazingly_json::to_string(&accepted).unwrap(),
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let room = tools::call(&mut engine, "verify_architecture", json!({})).unwrap();
+    assert_eq!(room["state"], "PASS", "{room}");
+    assert_eq!(room["excepted_total"], 1, "{room}");
+}
+
+fn cycle_fingerprints(report: &Value) -> Vec<String> {
+    report["new"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["rule"]["id"] == "budget.runtimeCycles")
+        .map(|row| row["fingerprint"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 #[test]

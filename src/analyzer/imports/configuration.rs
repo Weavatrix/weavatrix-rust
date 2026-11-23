@@ -168,8 +168,10 @@ fn subpath_targets(target: &Value, directory: &str) -> Vec<String> {
 fn read_json(path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
     // Configuration files in this ecosystem routinely carry comments and
-    // trailing commas, which strict JSON rejects.
-    blazingly_json::from_str(&strip_json_comments(&text)).ok()
+    // trailing commas, which strict JSON rejects, and Windows editors save
+    // them with a UTF-8 BOM, which is encoding metadata rather than JSON.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    blazingly_json::from_str(&strip_json_comments(text)).ok()
 }
 
 fn strip_json_comments(text: &str) -> String {

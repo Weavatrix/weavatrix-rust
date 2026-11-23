@@ -18,6 +18,26 @@ fn resolves_relative_imports_to_repository_files() {
 }
 
 #[test]
+fn a_utf8_bom_does_not_hide_a_tsconfig_alias() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "tsconfig.json",
+        "\u{feff}{\"compilerOptions\":{\"baseUrl\":\".\",\"paths\":{\"@app/*\":[\"src/app/*\"]}}}",
+    );
+    fixture.write("src/app/service.ts", "export function serve() {}\n");
+    fixture.write(
+        "src/entry.ts",
+        "import { serve } from '@app/service';\nexport const use = serve;\n",
+    );
+    let snapshot = Analyzer::default().analyze(&fixture.root).unwrap();
+    assert!(snapshot.edges.iter().any(|edge| {
+        edge.kind == EdgeKind::Imports
+            && edge.source.as_str() == "file:src/entry.ts"
+            && edge.target.as_str() == "file:src/app/service.ts"
+    }));
+}
+
+#[test]
 fn resolves_imports_inside_nested_python_and_plain_java_source_roots() {
     let fixture = Fixture::new();
     fixture.write(

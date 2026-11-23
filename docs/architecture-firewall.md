@@ -152,6 +152,22 @@ The contract can enforce:
 
 Malformed or unsupported budget values are rejected instead of ignored.
 
+Each runtime cycle is its own `budget.runtimeCycles` row, fingerprinted by
+its sorted member set, so an exception or baseline entry accepts exactly that
+cycle and never one introduced later. A cycle an active exception accepts is
+always listed under `excepted`; the remaining cycles are listed when more of
+them exist than `runtimeCycles` allows.
+
+An import of a re-exporting module (a JavaScript barrel, a Rust `pub use`)
+depends on the modules that provide the names it imports, not on every module
+the barrel forwards. An import whose names cannot be resolved, such as a
+namespace import, is evidence against the barrel itself.
+
+A directory inside a component that the scan policy excludes (a nested
+`vendor/` or `node_modules/`) is not analyzed; `contract_diagnostics` names it
+with the warn-severity code `component_files_not_scanned` instead of passing
+over it in silence. A contract file saved with a UTF-8 BOM is read.
+
 ## Ratchet and exceptions
 
 Every violation has a stable fingerprint. Fingerprints listed under

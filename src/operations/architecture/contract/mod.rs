@@ -23,8 +23,14 @@ pub(crate) fn load_optional(state: &RepositoryState) -> Result<Option<Value>, St
             Err(format!("{PATH}: input capture excluded {}", item.reason))
         });
     };
-    let value: Value = blazingly_json::from_slice(&file.bytes)
-        .map_err(|error| format!("invalid contract: {error}"))?;
+    // Windows editors save JSON with a UTF-8 BOM; it is encoding metadata,
+    // not a JSON value.
+    let bytes = file
+        .bytes
+        .strip_prefix(b"\xEF\xBB\xBF")
+        .unwrap_or(&file.bytes);
+    let value: Value =
+        blazingly_json::from_slice(bytes).map_err(|error| format!("invalid contract: {error}"))?;
     parsed(value).map(Some)
 }
 

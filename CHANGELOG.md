@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- verify_architecture: an import through a re-exporting barrel (a JavaScript
+  `export { x } from`, a Rust `pub use`) gets an import edge only to the
+  modules that provide the names it imports, so `import { a } from
+  './index'` no longer violates a rule against a sibling module the barrel
+  also forwards; a namespace or side-effect import of a barrel names the
+  barrel only. Each runtime cycle is its own `budget.runtimeCycles` row,
+  fingerprinted by its member set, so an exception accepts one cycle instead
+  of every cycle. A directory inside a component that the scan policy
+  excludes, such as a nested `vendor/`, is named by the warn diagnostic
+  `component_files_not_scanned`. A contract, tsconfig or jsconfig saved with
+  a UTF-8 BOM is read.
 - Every tool refuses an argument its input schema does not declare, and the
   schemas now say `additionalProperties: false`. Arguments that were declared
   but never read are retired with a reason in the error: `timeout_ms`,

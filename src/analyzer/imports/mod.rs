@@ -1,5 +1,6 @@
 //! Import facts and deterministic cross-file resolution.
 
+mod barrels;
 mod candidates;
 mod configuration;
 mod languages;
@@ -13,6 +14,7 @@ mod swift;
 use super::support::{parsed_provenance, sanitize_id};
 use crate::language::{ImportFact, Language};
 use crate::model::{Diagnostic, Result};
+use barrels::Barrels;
 use paths::package_name;
 use resolution::ResolutionContext;
 pub(super) use scopes::{GoPackage, ImportScopes, ImportedBinding, RustScopes, RustUse};
@@ -49,7 +51,8 @@ pub(super) fn resolve(
     let native_items = imports.iter().chain(&reexports).collect::<Vec<_>>();
     let rust = native::rust_scopes(&context, files, sources.symbols, &native_items);
     let go = native::go_scopes(&context, files, &native_items);
-    let forwards = resolve_reexports(graph, files, &context, reexports)?;
+    let mut forwards = Barrels::new(sources.symbols);
+    resolve_reexports(graph, files, &context, reexports, &mut forwards)?;
     let (mut scopes, diagnostics) = resolve_imports(graph, files, &context, imports, &forwards)?;
     scopes.rust = rust;
     scopes.go = go;
@@ -57,16 +60,16 @@ pub(super) fn resolve(
     Ok((scopes, diagnostics))
 }
 
-/// Records re-export evidence and returns the barrel map: a file that
+/// Records re-export evidence and fills the barrel map: a file that
 /// forwards another module's surface, so importers of the barrel reach the
-/// defining module transitively.
+/// modules that define the names they import.
 fn resolve_reexports(
     graph: &mut GraphBuilder,
     files: &BTreeMap<String, NodeId>,
     context: &ResolutionContext<'_>,
     reexports: Vec<PendingImport>,
-) -> Result<BTreeMap<String, Vec<String>>> {
-    let mut forwards = BTreeMap::<String, Vec<String>>::new();
+    forwards: &mut Barrels<'_>,
+) -> Result<()> {
     for item in reexports {
         let Some(target) = context.local_path(&item) else {
             continue;
@@ -74,10 +77,7 @@ fn resolve_reexports(
         if target == item.source_path {
             continue;
         }
-        forwards
-            .entry(item.source_path.clone())
-            .or_default()
-            .push(target.clone());
+        forwards.add(&item.source_path, &target, &item.import.bindings);
         if let Some(target_id) = files.get(&target) {
             let provenance = parsed_provenance(item.extractor, Some(item.import.span.clone()))?
                 .with_detail(format!("re-export; specifier: {}", item.import.target));
@@ -89,7 +89,7 @@ fn resolve_reexports(
             ))?;
         }
     }
-    Ok(forwards)
+    Ok(())
 }
 
 fn resolve_imports(
@@ -97,7 +97,7 @@ fn resolve_imports(
     files: &BTreeMap<String, NodeId>,
     context: &ResolutionContext<'_>,
     imports: Vec<PendingImport>,
-    forwards: &BTreeMap<String, Vec<String>>,
+    forwards: &Barrels<'_>,
 ) -> Result<(ImportScopes, Vec<Diagnostic>)> {
     let mut scopes = ImportScopes::default();
     let mut diagnostics = Vec::new();
@@ -117,7 +117,7 @@ fn resolve_imports(
             continue;
         }
         if is_local && let Some(path) = context.local_path(&item) {
-            let forwarded = context.forwarded(&item, forwards);
+            let forwarded = context.forwarded(&item, &forwards.paths);
             scopes
                 .files
                 .entry(item.source_path.clone())
@@ -175,20 +175,27 @@ fn resolve_imports(
     Ok((scopes, diagnostics))
 }
 
+/// Widens the import's reference scope to everything the barrel forwards,
+/// but adds an import edge only to the files that provide a name it binds.
 fn add_forwarded_imports(
     graph: &mut GraphBuilder,
     files: &BTreeMap<String, NodeId>,
     context: &ResolutionContext<'_>,
     item: &PendingImport,
-    forwards: &BTreeMap<String, Vec<String>>,
+    forwards: &Barrels<'_>,
     scopes: &mut ImportScopes,
 ) -> Result<()> {
-    for defining in context.forwarded(item, forwards) {
+    for defining in context.forwarded(item, &forwards.paths) {
         scopes
             .files
             .entry(item.source_path.clone())
             .or_default()
-            .insert(defining.clone());
+            .insert(defining);
+    }
+    let Some(entry) = context.local_path(item) else {
+        return Ok(());
+    };
+    for defining in forwards.providers(&entry, &item.import.bindings) {
         let Some(target_id) = files.get(&defining) else {
             continue;
         };

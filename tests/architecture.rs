@@ -33,6 +33,8 @@ mod contract_exceptions;
 mod contract_fixture;
 #[path = "architecture/contract/contract_paths.rs"]
 mod contract_paths;
+#[path = "architecture/contract/contract_scope.rs"]
+mod contract_scope;
 #[path = "architecture/contract/contract_shape.rs"]
 mod contract_shape;
 #[path = "architecture/contract/contract_verdict.rs"]

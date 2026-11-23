@@ -6,7 +6,7 @@
 //! both are diagnostics. Severity `error` keeps the verification from
 //! passing; `warn` is reported beside a verdict it does not change.
 
-use super::component_for;
+use super::{component_for, paths};
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,6 +72,60 @@ pub(in crate::operations::architecture) fn diagnostics(
             continue;
         }
         rows.push(empty_component(component, id, &files, referenced.get(id)));
+    }
+    rows.extend(unscanned_directories(state, contract));
+    rows
+}
+
+/// Directories inside a component that the scan policy keeps out of the
+/// graph, such as a nested `vendor/` or `node_modules/`. Their files are never
+/// checked against the contract, so the verdict says so instead of passing
+/// over them in silence. A directory the repository's own ignore files
+/// exclude is its visible choice and is not listed.
+fn unscanned_directories(state: &RepositoryState, contract: &Value) -> Vec<Value> {
+    let declared = contract["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|component| {
+            let id = component["id"].as_str()?;
+            let paths = component["paths"].as_array()?;
+            Some((
+                id,
+                paths.iter().filter_map(Value::as_str).collect::<Vec<_>>(),
+            ))
+        })
+        .collect::<Vec<_>>();
+    let mut rows = Vec::new();
+    for directory in &state.scan_exclusions().directories {
+        let owners = declared
+            .iter()
+            .filter(|(_, paths)| {
+                paths.iter().any(|path| {
+                    paths::covers(path, &directory.path) || paths::covers(&directory.path, path)
+                })
+            })
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        if owners.is_empty() {
+            continue;
+        }
+        rows.push(json!({
+            "code": "component_files_not_scanned",
+            "severity": "warn",
+            "components": owners,
+            "path": directory.path,
+            "reason": directory.reason,
+            "candidate_files": directory.candidate_files,
+            "message": format!(
+                "{} holds {} source file(s) inside component `{}`, but the scan policy \
+                 excludes it ({}); no dependency, budget or cycle in it is checked",
+                directory.path,
+                directory.candidate_files,
+                owners.join("`, `"),
+                directory.reason
+            )
+        }));
     }
     rows
 }

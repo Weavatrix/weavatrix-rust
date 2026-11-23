@@ -232,3 +232,54 @@ fn resolves_imports_through_re_export_barrels() {
         );
     }
 }
+
+/// `verify_architecture` reported `web/page.js -> core/b.js` although the page
+/// imports only `a` and `core/b.js` is reached only through the barrel.
+#[test]
+fn a_barrel_import_reaches_only_the_modules_that_provide_its_names() {
+    let fixture = Fixture::new();
+    fixture.write("shared/a.js", "export function a() { return 1; }\n");
+    fixture.write("core/b.js", "export function b() { return 2; }\n");
+    fixture.write("core/c.js", "export function c() { return 3; }\n");
+    fixture.write(
+        "shared/index.js",
+        "export { a } from './a.js';\nexport { b } from '../core/b.js';\nexport * from '../core/c.js';\n",
+    );
+    fixture.write(
+        "web/page.js",
+        "import { a } from '../shared/index.js';\nexport function page() { return a(); }\n",
+    );
+    fixture.write(
+        "web/all.js",
+        "import * as shared from '../shared/index.js';\nexport const all = shared;\n",
+    );
+    fixture.write(
+        "web/star.js",
+        "import { c } from '../shared/index.js';\nexport const star = c;\n",
+    );
+    let snapshot = Analyzer::default().analyze(&fixture.root).unwrap();
+    let imports = |source: &str| {
+        let mut targets = snapshot
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == EdgeKind::Imports && edge.source.as_str() == source)
+            .map(|edge| edge.target.as_str())
+            .collect::<Vec<_>>();
+        targets.sort_unstable();
+        targets
+    };
+    assert_eq!(
+        imports("file:web/page.js"),
+        ["file:shared/a.js", "file:shared/index.js"]
+    );
+    assert_eq!(
+        imports("file:web/star.js"),
+        ["file:core/c.js", "file:shared/index.js"],
+        "a wildcard re-export provides what its target declares"
+    );
+    assert_eq!(
+        imports("file:web/all.js"),
+        ["file:shared/index.js"],
+        "a namespace import names no defining module; the barrel is the evidence"
+    );
+}
