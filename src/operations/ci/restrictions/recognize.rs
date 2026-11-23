@@ -1,4 +1,5 @@
 use super::super::workflow::Step;
+use super::gates::{self, Env};
 use crate::operations::build::BuildModel;
 
 #[derive(Default)]
@@ -17,10 +18,17 @@ pub(super) struct Found {
 
 /// Every literal check of a run step. Each `&&`- or `;`-separated command
 /// of a line is recognised; the evidence span stays the whole line.
-pub(super) fn in_step(build: Option<(&BuildModel, Option<&str>)>, step: &Step) -> Vec<Found> {
+/// `inherited` is the environment the step runs in; the step's own `env:`
+/// and a command's `NAME=value` prefixes are layered over it.
+pub(super) fn in_step(
+    build: Option<(&BuildModel, Option<&str>)>,
+    inherited: &Env,
+    step: &Step,
+) -> Vec<Found> {
     let Some(command) = step.command.as_deref() else {
         return Vec::new();
     };
+    let step_env = inherited.overlay(step.env.as_ref());
     let mut found = Vec::new();
     for line in command.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -30,11 +38,12 @@ pub(super) fn in_step(build: Option<(&BuildModel, Option<&str>)>, step: &Step) -
             if segment.starts_with("echo ") || segment.starts_with("printf ") {
                 continue;
             }
-            let executable = segment.strip_prefix("if ").unwrap_or(segment);
+            let guarded = segment.strip_prefix("if ").unwrap_or(segment);
+            let (env, executable) = gates::assignments(&step_env, guarded);
             let words = executable.split_whitespace().collect::<Vec<_>>();
             let Some(first) = words.first() else { continue };
             if *first == "cargo" {
-                cargo(build, executable, &words, &mut found);
+                cargo(build, &env, executable, &words, &mut found);
             } else if matches!(*first, "npm" | "npm.cmd" | "pnpm" | "yarn") {
                 npm(&words, &mut found);
             } else if *first == "npx" {
@@ -67,10 +76,6 @@ fn other(words: &[&str], found: &mut Vec<Found>) {
     found.push(Found {
         kind,
         detail: "literal check invocation".to_owned(),
-        target: None,
-        target_exists: None,
-        package: None,
-        manifest_path: None,
         reliability: "LITERAL_COMMAND",
         ..Found::default()
     });
@@ -88,10 +93,6 @@ fn javascript(words: &[&str], found: &mut Vec<Found>) {
     found.push(Found {
         kind,
         detail: format!("literal {tool} invocation"),
-        target: None,
-        target_exists: None,
-        package: None,
-        manifest_path: None,
         reliability: "LITERAL_COMMAND",
         ..Found::default()
     });
@@ -99,19 +100,19 @@ fn javascript(words: &[&str], found: &mut Vec<Found>) {
 
 fn cargo(
     build: Option<(&BuildModel, Option<&str>)>,
+    env: &Env,
     line: &str,
     words: &[&str],
     found: &mut Vec<Found>,
 ) {
-    let subcommand = words.iter().skip(1).find(|word| !word.starts_with('-'));
+    let subcommand = words
+        .iter()
+        .skip(1)
+        .find(|word| !word.starts_with('-') && !word.starts_with('+'));
     match subcommand.copied() {
         Some("fmt") if words.contains(&"--check") => found.push(Found {
             kind: "rustfmt_check",
             detail: "cargo fmt --check".to_owned(),
-            target: None,
-            target_exists: None,
-            package: None,
-            manifest_path: None,
             reliability: "LITERAL_COMMAND",
             ..Found::default()
         }),
@@ -122,14 +123,13 @@ fn cargo(
             } else {
                 "Clippy invocation; warning policy unknown".to_owned()
             },
-            target: None,
-            target_exists: None,
-            package: None,
-            manifest_path: None,
             reliability: "LITERAL_COMMAND",
             ..Found::default()
         }),
         Some("test") => cargo_test(build, words, found),
+        Some(doc @ ("doc" | "rustdoc")) => found.push(gates::cargo_doc(env, doc, words)),
+        Some("package") => found.push(gates::cargo_package(words)),
+        Some("publish") => found.extend(gates::cargo_publish(words)),
         Some("llvm-cov") => {
             let threshold = words
                 .windows(2)
@@ -146,10 +146,6 @@ fn cargo(
                         "configured line threshold {threshold}; exclusions {}",
                         exclusions.unwrap_or("none declared")
                     ),
-                    target: None,
-                    target_exists: None,
-                    package: None,
-                    manifest_path: None,
                     reliability: "LITERAL_COMMAND",
                     ..Found::default()
                 });
@@ -158,20 +154,12 @@ fn cargo(
         Some("tree") if line.contains("grep -Eq '^(mcport|notify) '") => found.push(Found {
             kind: "forbidden_transport_dependency",
             detail: "declared cargo-tree check; anchored grep misses tree glyphs".to_owned(),
-            target: None,
-            target_exists: None,
-            package: None,
-            manifest_path: None,
             reliability: "KNOWN_COUNTEREXAMPLE",
             ..Found::default()
         }),
         Some("audit") => found.push(Found {
             kind: "cargo_audit",
             detail: "configured dependency audit command; result not observed".to_owned(),
-            target: None,
-            target_exists: None,
-            package: None,
-            manifest_path: None,
             reliability: "LITERAL_COMMAND",
             ..Found::default()
         }),
@@ -267,9 +255,6 @@ fn npm(words: &[&str], found: &mut Vec<Found>) {
             kind: "npm_script",
             detail: format!("npm script {script}; body unresolved unless locally inspected"),
             target: Some(script.to_owned()),
-            target_exists: None,
-            package: None,
-            manifest_path: None,
             reliability: "WRAPPER_UNRESOLVED",
             ..Found::default()
         });

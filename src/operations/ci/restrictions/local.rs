@@ -1,5 +1,6 @@
 use super::super::action::{self, Action};
 use super::super::workflow::{Job, Step, Workflow};
+use super::gates::Env;
 use crate::engine::RepositoryState;
 use crate::operations::ci::read;
 use blazingly_json::{Value, json};
@@ -19,6 +20,8 @@ pub(super) struct ActionInvocation<'a> {
     pub step: &'a Step,
     pub id: &'a str,
     pub scenario: &'a super::scenario::Scenario,
+    /// The invoking step's environment, workflow and job `env:` included.
+    pub env: &'a Env,
     pub restrictions: &'a mut Vec<Value>,
     pub unresolved: &'a mut Vec<String>,
 }
@@ -54,10 +57,9 @@ pub(super) fn inspect_action(invocation: &mut ActionInvocation<'_>) {
                 invocation.id
             ));
         }
-        for (ordinal, found) in super::recognize::in_step(Some((invocation.build, None)), nested)
-            .into_iter()
-            .enumerate()
-        {
+        let checks =
+            super::recognize::in_step(Some((invocation.build, None)), invocation.env, nested);
+        for (ordinal, found) in checks.into_iter().enumerate() {
             let parent_applies = super::applicability(
                 invocation.workflow,
                 invocation.job,
@@ -74,11 +76,12 @@ pub(super) fn inspect_action(invocation: &mut ActionInvocation<'_>) {
             } else {
                 "UNDETERMINED"
             };
-            let effect = if nested.continue_on_error.as_deref() == Some("true") {
-                "SOFTENED"
-            } else {
-                super::failure_effect(invocation.job, invocation.step)
-            };
+            let effect =
+                match super::output::continue_on_error_class(nested.continue_on_error.as_deref()) {
+                    "TRUE" => "SOFTENED",
+                    "EXPRESSION" => "UNDETERMINED",
+                    _ => super::failure_effect(invocation.job, invocation.step),
+                };
             let span =
                 crate::model::evidence::raw_byte_span(&action.bytes, found.source_text.as_bytes());
             invocation.restrictions.push(json!({
@@ -114,6 +117,8 @@ pub(super) struct ScriptInvocation<'a> {
     pub working: Option<&'a str>,
     pub id: &'a str,
     pub scenario: &'a super::scenario::Scenario,
+    /// The step's environment, which a helper or package script inherits.
+    pub env: &'a Env,
     pub restrictions: &'a mut Vec<Value>,
     pub unresolved: &'a mut Vec<String>,
 }
@@ -163,20 +168,12 @@ pub(super) fn inspect_script(invocation: &mut ScriptInvocation<'_>) {
             continue;
         };
         let nested = Step {
-            index: 0,
-            name: None,
             command: Some(body),
-            uses: None,
-            condition: None,
-            continue_on_error: None,
-            working_directory: None,
-            with: None,
+            ..Step::default()
         };
-        for (ordinal, found) in
-            super::recognize::in_step(Some((invocation.build, invocation.working)), &nested)
-                .into_iter()
-                .enumerate()
-        {
+        let build = Some((invocation.build, invocation.working));
+        let checks = super::recognize::in_step(build, invocation.env, &nested);
+        for (ordinal, found) in checks.into_iter().enumerate() {
             let span =
                 crate::model::evidence::raw_byte_span(&script.bytes, found.source_text.as_bytes());
             invocation.restrictions.push(json!({

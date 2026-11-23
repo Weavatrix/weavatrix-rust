@@ -237,18 +237,35 @@ is weak evidence for each of them, and profiler attribution it is not.
   `needs`, static matrix declarations, artifact references, and literal check
   invocations. It follows local composite actions and supported literal helper
   and npm scripts without executing them; every `&&`/`;` command of a line and
-  every `npm run` script a step names is recognised. Pass `scenario.event` (a
-  GitHub Actions event name, any case), `branch` (the base branch for a pull
-  request; `refs/heads/` is dropped), and `changed_files` (repository-relative;
-  `\` and a leading `./` are normalised, an absolute or `..` path is an error)
-  for bounded trigger applicability. A nested script check never applies where
+  every `npm run` script a step names is recognised. `cargo doc` is a
+  restriction whose detail says whether `RUSTDOCFLAGS` (workflow, job or step
+  `env:`, or an inline `RUSTDOCFLAGS=... cargo doc` prefix) denies warnings;
+  `cargo package` and `cargo publish --dry-run` are packaging restrictions,
+  and a real `cargo publish` is not a check. Every run step lands in
+  `restrictions` or `unresolved`; a command that is not a recognised check is
+  listed as unresolved rather than dropped. `continue_on_error` is `FALSE`
+  when absent (GitHub's default), `TRUE` only for a literal `true`, and
+  `EXPRESSION` for a run-time value. Pass `scenario.event` (a GitHub Actions
+  event name, any case), `branch` (the base branch for a pull request;
+  `refs/heads/` is dropped, and `refs/tags/NAME` is read as a tag), `tag` (a
+  pushed tag, event `push` only, never together with `branch`), and
+  `changed_files` (repository-relative; `\` and a leading `./` are
+  normalised, an absolute or `..` path is an error) for bounded trigger
+  applicability. Push filters follow GitHub: one listing only tags never runs
+  for a branch push, one listing only branches never runs for a tag push,
+  either list can match when both are set, and path filters are not evaluated
+  for a tag push. `*`, `**` and `!` patterns are matched; `?`, `+` and `[]`
+  leave the trigger `UNDETERMINED`. A nested script check never applies where
   its invoking step does not. Dynamic `${{ }}` run commands, shell control
   flow, remote action bodies, execution, and remote merge enforcement remain
   explicit unknowns listed in `unresolved`. `scope` is a substring of the
   workflow path; one that matches nothing is status `NOT_FOUND` with
-  `scope_available`. `token_budget` trims config digests, workflows, and
-  unresolved before restrictions, and each cut list's `_truncated` flag says
-  so.
+  `scope_available`. `config_inputs.read` lists only the files the answer
+  cites (its workflows and restriction sources) with `read_total`;
+  `inventory_total` counts every config input, all covered by
+  `analysis_identity.source_manifest_digest`. `target_kinds` is omitted when
+  empty. `token_budget` trims config digests, workflows, and unresolved before
+  restrictions, and each cut list's `_truncated` flag says so.
 - `explain_restriction`: retrieve one finding by its stable `id`, including
   source digest, byte span when available, applicability, and failure effect.
   A configured coverage threshold is not measured coverage. A local workflow

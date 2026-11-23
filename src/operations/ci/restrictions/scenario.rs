@@ -1,11 +1,12 @@
-use super::super::workflow::{self, Workflow};
 use blazingly_json::Value;
-use yaml_rust2::Yaml;
 
 pub(super) struct Scenario {
     pub event: Option<String>,
-    branch: Option<String>,
-    changed_files: Option<Vec<String>>,
+    pub branch: Option<String>,
+    /// The pushed tag. A push is to one ref, so `tag` and `branch` never
+    /// both hold a value.
+    pub tag: Option<String>,
+    pub changed_files: Option<Vec<String>>,
 }
 
 impl Scenario {
@@ -20,7 +21,7 @@ impl Scenario {
             .as_object()
             .ok_or_else(|| "scenario must be an object".to_owned())?;
         for key in object.keys() {
-            if !matches!(key.as_str(), "event" | "branch" | "changed_files") {
+            if !matches!(key.as_str(), "event" | "branch" | "tag" | "changed_files") {
                 return Err(format!("unsupported scenario field {key}"));
             }
         }
@@ -48,15 +49,17 @@ impl Scenario {
             Some(_) => return Err("scenario.changed_files must be an array".to_owned()),
             None => None,
         };
+        let event = string("event")?
+            .map(|event| event_name(&event))
+            .transpose()?;
+        let (branch, tag) = pushed_ref(string("branch")?, string("tag")?)?;
+        if tag.is_some() && event.as_deref() != Some("push") {
+            return Err("scenario.tag applies only to event push".to_owned());
+        }
         Ok(Self {
-            event: string("event")?
-                .map(|event| event_name(&event))
-                .transpose()?,
-            branch: string("branch")?.map(|branch| {
-                branch
-                    .strip_prefix("refs/heads/")
-                    .map_or(branch.clone(), str::to_owned)
-            }),
+            event,
+            branch,
+            tag,
             changed_files,
         })
     }
@@ -65,9 +68,39 @@ impl Scenario {
         Self {
             event: None,
             branch: None,
+            tag: None,
             changed_files: None,
         }
     }
+}
+
+/// The branch or tag a scenario names. `refs/heads/` is dropped from a
+/// branch, a `refs/tags/` branch is the tag it names, and naming both a
+/// branch and a tag is an error because a push updates one ref.
+fn pushed_ref(
+    branch: Option<String>,
+    tag: Option<String>,
+) -> Result<(Option<String>, Option<String>), String> {
+    let short = |name: String, prefix: &str| name.strip_prefix(prefix).map(str::to_owned);
+    let (branch, tag) = match (branch, tag) {
+        (Some(branch), None) if branch.starts_with("refs/tags/") => {
+            (None, short(branch, "refs/tags/"))
+        }
+        (Some(_), Some(_)) => {
+            return Err(
+                "scenario.branch and scenario.tag cannot both be set; a push updates one ref"
+                    .to_owned(),
+            );
+        }
+        (branch, tag) => (
+            branch.map(|name| short(name.clone(), "refs/heads/").unwrap_or(name)),
+            tag.map(|name| short(name.clone(), "refs/tags/").unwrap_or(name)),
+        ),
+    };
+    if branch.as_deref() == Some("") || tag.as_deref() == Some("") {
+        return Err("scenario.branch and scenario.tag must not be empty".to_owned());
+    }
+    Ok((branch, tag))
 }
 
 /// GitHub Actions event names a workflow `on:` key can hold.
@@ -140,82 +173,4 @@ fn repository_path(raw: &str) -> Result<String, String> {
         ));
     }
     Ok(path)
-}
-
-pub(super) fn trigger(workflow: &Workflow, scenario: &Scenario) -> &'static str {
-    let Some(event) = scenario.event.as_deref() else {
-        return "EVENT_UNKNOWN";
-    };
-    if !workflow.triggers.iter().any(|trigger| trigger == event) {
-        return "NOT_TRIGGERED";
-    }
-    let Some(config) = workflow.trigger_config.as_ref() else {
-        return "UNDETERMINED";
-    };
-    let Some(filters) = workflow::key(config, event) else {
-        return "TRIGGERED";
-    };
-    for unsupported in [
-        "branches-ignore",
-        "paths-ignore",
-        "types",
-        "tags",
-        "tags-ignore",
-    ] {
-        if workflow::key(filters, unsupported).is_some() {
-            return "UNDETERMINED";
-        }
-    }
-    if let Some(patterns) = workflow::key(filters, "branches") {
-        match match_patterns(patterns, scenario.branch.as_deref()) {
-            "NO" => return "NOT_TRIGGERED",
-            "UNDETERMINED" => return "UNDETERMINED",
-            _ => {}
-        }
-    }
-    if let Some(patterns) = workflow::key(filters, "paths") {
-        let Some(files) = scenario.changed_files.as_ref() else {
-            return "UNDETERMINED";
-        };
-        let results = files
-            .iter()
-            .map(|file| match_patterns(patterns, Some(file)))
-            .collect::<Vec<_>>();
-        if results.contains(&"YES") {
-            return "TRIGGERED";
-        }
-        if results.contains(&"UNDETERMINED") {
-            return "UNDETERMINED";
-        }
-        return "NOT_TRIGGERED";
-    }
-    "TRIGGERED"
-}
-
-fn match_patterns(patterns: &Yaml, value: Option<&str>) -> &'static str {
-    let Some(value) = value else {
-        return "UNDETERMINED";
-    };
-    let Some(patterns) = patterns.as_vec() else {
-        return "UNDETERMINED";
-    };
-    let mut matched = false;
-    for pattern in patterns {
-        let Some(pattern) = workflow::scalar(pattern) else {
-            return "UNDETERMINED";
-        };
-        if pattern.starts_with('!') {
-            return "UNDETERMINED";
-        }
-        if let Some(prefix) = pattern.strip_suffix("/**") {
-            if !prefix.contains(['*', '?', '[', ']']) && value.starts_with(&format!("{prefix}/")) {
-                matched = true;
-            }
-        } else if pattern.contains(['*', '?', '[', ']']) {
-            return "UNDETERMINED";
-        } else if value == pattern {
-            matched = true;
-        }
-    }
-    if matched { "YES" } else { "NO" }
 }

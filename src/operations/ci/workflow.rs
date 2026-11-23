@@ -23,6 +23,8 @@ pub(super) struct Workflow {
     pub trigger_config: Option<Yaml>,
     pub permissions: Option<Yaml>,
     pub working_directory: Option<String>,
+    /// The workflow-level `env:` mapping, inherited by every job.
+    pub env: Option<Yaml>,
     pub jobs: Vec<Job>,
 }
 
@@ -35,10 +37,12 @@ pub(super) struct Job {
     pub matrix: Option<Yaml>,
     pub continue_on_error: Option<String>,
     pub working_directory: Option<String>,
+    pub env: Option<Yaml>,
     pub steps: Vec<Step>,
     pub reusable: Option<String>,
 }
 
+#[derive(Default)]
 pub(super) struct Step {
     pub index: usize,
     pub name: Option<String>,
@@ -47,6 +51,7 @@ pub(super) struct Step {
     pub condition: Option<String>,
     pub continue_on_error: Option<String>,
     pub working_directory: Option<String>,
+    pub env: Option<Yaml>,
     pub with: Option<Yaml>,
 }
 
@@ -125,6 +130,7 @@ fn parse(input: &super::read::Loaded) -> Result<Workflow, String> {
                 .and_then(|value| key(value, "run"))
                 .and_then(|value| key(value, "working-directory"))
                 .and_then(scalar),
+            env: key(raw, "env").cloned(),
             reusable: key(raw, "uses").and_then(scalar),
             steps: steps(key(raw, "steps"))?,
         });
@@ -142,6 +148,7 @@ fn parse(input: &super::read::Loaded) -> Result<Workflow, String> {
             .and_then(|value| key(value, "run"))
             .and_then(|value| key(value, "working-directory"))
             .and_then(scalar),
+        env: key(&root, "env").cloned(),
         jobs: parsed_jobs,
     })
 }
@@ -174,6 +181,7 @@ pub(super) fn steps(value: Option<&Yaml>) -> Result<Vec<Step>, String> {
             condition: key(step, "if").and_then(scalar),
             continue_on_error: key(step, "continue-on-error").and_then(scalar),
             working_directory: key(step, "working-directory").and_then(scalar),
+            env: key(step, "env").cloned(),
             with: key(step, "with").cloned(),
         })
         .collect())

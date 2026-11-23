@@ -307,6 +307,18 @@
   makes the answer INCOMPLETE with a reason. `unmatched_endpoint_rows` lists
   the method, path, and declaring file and line of every endpoint no client
   reaches, paged with the same `page_size` and `cursor` as the contract rows.
+- ci_restrictions reports `continue_on_error` FALSE when the key is absent,
+  which is GitHub's default; it was TRUE on every job and step. `cargo doc`
+  (warnings denied when `RUSTDOCFLAGS` from workflow, job or step env or an
+  inline prefix holds `-D warnings`), `cargo package` and `cargo publish
+  --dry-run` are restrictions, and a run step that is not a recognised check
+  is listed in `unresolved` instead of vanishing. Push filters follow
+  GitHub's ref rules: a tags-only workflow is NOT_TRIGGERED for a branch push,
+  a branches-only one for a tag push, and `scenario.tag` (or a `refs/tags/`
+  branch) describes a tag push. `*`, `**` and `!` filter patterns, and
+  `branches-ignore`, `tags-ignore` and `paths-ignore`, are evaluated.
+  `config_inputs.read` lists only the files the answer cites, with
+  `inventory_total` for the rest, and an empty `target_kinds` is omitted.
 
 ## 2.17.17 - 2026-11-13
 
@@ -573,7 +585,7 @@
 - Agent schema comparison keeps enum values and numeric bounds without
   CSV/i64 collapse. Unsupported keywords, including property `pattern`,
   stay `undetermined`. A boolean `enum: [true, false]` is not a
-  restriction. `integer` â†’ `number` is a widening. A new typed property
+  restriction. `integer` Ã¢â€ â€™ `number` is a widening. A new typed property
   on an open object is a restriction.
 - Skill consumers are declared `allowed-tools` links, scoped by package.
   Duplicate tool labels are `ambiguous-identity`, not the first match.
@@ -594,7 +606,7 @@
 - Agent schema impact treats the first AFTER-only enum on an unrestricted
   string as a breaking restriction. A witness valid as a free string and
   invalid after `enum: [safe]` is no longer reported as compatible.
-- Skill consumers of `agent_change_impact` stay inside the toolâ€™s package
+- Skill consumers of `agent_change_impact` stay inside the toolÃ¢â‚¬â„¢s package
   root. Observation import keeps `event_time`, sequence, boot, and phase,
   and still does not promote a reported success to a verified effect.
 - Crate README names the 64 operations and the n8n / Dify / Agent /
@@ -617,7 +629,7 @@
   enum, or bound change is not `proven-compatible`. Unsupported constructs
   stay `undetermined`. Tool removal requires a complete comparable AFTER
   catalog. Transforms and skill consumers are scoped, not global name
-  matches. `@mcp.tool(name=â€¦)` keeps the public name and the impl identity.
+  matches. `@mcp.tool(name=Ã¢â‚¬Â¦)` keeps the public name and the impl identity.
 - `web3_impact` pairs explicit baseline/candidate artifacts and uses the
   shared ABI compare. Event order no longer follows node IDs. Educational
   silent-misdecode text is not a computed witness. Consumers ignore

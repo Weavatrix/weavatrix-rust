@@ -1,4 +1,6 @@
 mod budget;
+mod filters;
+mod gates;
 mod local;
 mod npm;
 mod output;
@@ -9,11 +11,11 @@ use super::action;
 use super::workflow::{self, Job, Step, Workflow};
 use crate::operations::{optional_str, optional_u64};
 use blazingly_json::{Value, json};
+use filters::applicability;
+use gates::Env;
 pub(super) use output::explain;
-use output::{
-    condition_class, matrix_summary, page_side_channels, permissions, public_uses, step_summary,
-};
-use std::collections::BTreeMap;
+use output::{failure_effect, failure_effect_for, job_summary, permissions, step_summary};
+use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn report(
     state: &crate::engine::RepositoryState,
     args: &Value,
@@ -50,6 +52,7 @@ pub(super) fn report(
             &mut unresolved,
         ));
     }
+    let cited = cited_paths(&selected, &mut restrictions);
     let total = restrictions.len();
     restrictions.truncate(max);
     let status = if scope.is_some() && selected.is_empty() {
@@ -71,14 +74,36 @@ pub(super) fn report(
         "execution": "NOT_OBSERVED"
     });
     if let Some(scope) = scope {
-        output::scope_echo(&mut result, scope, selected.len(), &collection.workflows);
+        budget::scope_echo(&mut result, scope, selected.len(), &collection.workflows);
     }
     super::attach_inventory(state, &collection.inventory, &mut result);
+    budget::cite_config_inputs(&mut result, &cited);
     if args.get("max_results").is_some() {
-        page_side_channels(&mut result, max);
+        budget::page_side_channels(&mut result, max);
     }
     budget::apply(&mut result, args)?;
     Ok(result)
+}
+
+/// The files the answer cites: the selected workflows and every
+/// restriction's source. An empty `target_kinds` says nothing and is
+/// dropped from its row on the way.
+fn cited_paths(selected: &[&Workflow], restrictions: &mut [Value]) -> BTreeSet<String> {
+    let mut cited = selected
+        .iter()
+        .map(|workflow| workflow.path.clone())
+        .collect::<BTreeSet<_>>();
+    for row in restrictions {
+        if let Some(path) = row["source"]["path"].as_str() {
+            cited.insert(path.to_owned());
+        }
+        if row["target_kinds"].as_array().is_some_and(Vec::is_empty)
+            && let Some(object) = row.as_object_mut()
+        {
+            object.remove("target_kinds");
+        }
+    }
+    cited
 }
 
 fn project_workflow(
@@ -91,76 +116,24 @@ fn project_workflow(
 ) -> Value {
     let mut jobs = Vec::new();
     let mut span_cursor = 0_usize;
+    let workflow_env = Env::default().overlay(workflow.env.as_ref());
     for job in &workflow.jobs {
+        let scope = StepScope {
+            workflow,
+            job,
+            actions,
+            context,
+            env: workflow_env.overlay(job.env.as_ref()),
+        };
         let mut steps = Vec::new();
         for step in &job.steps {
-            let id = format!("{}/{}/{}", workflow.path, job.id, step.index);
-            let working = step
-                .working_directory
-                .as_deref()
-                .or(job.working_directory.as_deref())
-                .or(workflow.working_directory.as_deref());
-            let invocations = recognize::in_step(Some((context.build, working)), step);
-            let mut counts = BTreeMap::<&str, usize>::new();
-            let mut spans = BTreeMap::new();
-            for found in invocations {
-                let sequence = counts.entry(found.kind).or_default();
-                *sequence += 1;
-                let effect = failure_effect_for(job, step, &found);
-                let span = spans
-                    .entry(found.source_text.clone())
-                    .or_insert_with(|| {
-                        command_span(&workflow.bytes, &found.source_text, &mut span_cursor)
-                    })
-                    .clone();
-                restrictions.push(json!({
-                    "id": format!("{id}/{}/{}", found.kind, sequence),
-                    "kind": found.kind,
-                    "declared": true,
-                    "detail": found.detail,
-                    "target": found.target,
-                    "target_resolved": found.target_exists,
-                    "target_kinds": found.target_kinds,
-                    "package": found.package,
-                    "manifest_path": found.manifest_path,
-                    "working_directory": working,
-                    "recognition": found.reliability,
-                    "source": {"path": workflow.path, "content_digest": workflow.digest,
-                               "job": job.id, "step": step.index, "byte_span": span,
-                               "span_method": "SEQUENTIAL_LITERAL_MATCH"},
-                    "applicability": applicability(workflow, job, step, context.scenario),
-                    "execution": "NOT_OBSERVED",
-                    "failure_effect": effect,
-                    "remote_enforcement": "NOT_OBSERVED"
-                }));
-            }
-            shell::step_unknowns(step, &id, unresolved);
-            local::inspect_script(&mut local::ScriptInvocation {
-                state: context.state,
-                build: context.build,
-                workflow,
-                job,
+            steps.push(project_step(
+                &scope,
                 step,
-                working,
-                id: &id,
-                scenario: context.scenario,
+                &mut span_cursor,
                 restrictions,
                 unresolved,
-            });
-            if step.uses.is_some() {
-                local::inspect_action(&mut local::ActionInvocation {
-                    build: context.build,
-                    actions,
-                    workflow,
-                    job,
-                    step,
-                    id: &id,
-                    scenario: context.scenario,
-                    restrictions,
-                    unresolved,
-                });
-            }
-            steps.push(step_summary(step, working));
+            ));
         }
         jobs.push(job_summary(
             workflow,
@@ -179,28 +152,99 @@ fn project_workflow(
     })
 }
 
-fn job_summary(
-    workflow: &Workflow,
-    job: &Job,
-    all_workflows: &[Workflow],
+/// What every step of one job shares; `env` is the workflow and job
+/// `env:` the job's steps inherit.
+struct StepScope<'a> {
+    workflow: &'a Workflow,
+    job: &'a Job,
+    actions: &'a [action::Action],
+    context: &'a local::ProjectionContext<'a>,
+    env: Env,
+}
+
+/// One step's literal checks, nested script and action checks, and
+/// unknowns. Every run step ends up in restrictions or unresolved.
+fn project_step(
+    scope: &StepScope<'_>,
+    step: &Step,
+    span_cursor: &mut usize,
+    restrictions: &mut Vec<Value>,
     unresolved: &mut Vec<String>,
-    steps: &[Value],
 ) -> Value {
-    let reusable_resolved = resolve_reusable(workflow, job, all_workflows, unresolved);
-    let matrix = summarize_matrix(workflow, job, unresolved);
-    json!({
-        "id": job.id,
-        "needs": job.needs,
-        "outputs": job.outputs,
-        "runs_on": public_uses(job.runs_on.as_deref()),
-        "working_directory": public_uses(job.working_directory.as_deref().or(workflow.working_directory.as_deref())),
-        "matrix": matrix,
-        "condition": condition_class(job.condition.as_deref()),
-        "continue_on_error": condition_class(job.continue_on_error.as_deref()),
-        "reusable": public_uses(job.reusable.as_deref()),
-        "reusable_resolved": reusable_resolved,
-        "steps": steps
-    })
+    let (workflow, job, context) = (scope.workflow, scope.job, scope.context);
+    let id = format!("{}/{}/{}", workflow.path, job.id, step.index);
+    let working = step
+        .working_directory
+        .as_deref()
+        .or(job.working_directory.as_deref())
+        .or(workflow.working_directory.as_deref());
+    let seen = (restrictions.len(), unresolved.len());
+    let invocations = recognize::in_step(Some((context.build, working)), &scope.env, step);
+    let mut counts = BTreeMap::<&str, usize>::new();
+    let mut spans = BTreeMap::new();
+    for found in invocations {
+        let sequence = counts.entry(found.kind).or_default();
+        *sequence += 1;
+        let span = spans
+            .entry(found.source_text.clone())
+            .or_insert_with(|| command_span(&workflow.bytes, &found.source_text, span_cursor))
+            .clone();
+        restrictions.push(json!({
+            "id": format!("{id}/{}/{}", found.kind, sequence),
+            "kind": found.kind,
+            "declared": true,
+            "detail": found.detail,
+            "target": found.target,
+            "target_resolved": found.target_exists,
+            "target_kinds": found.target_kinds,
+            "package": found.package,
+            "manifest_path": found.manifest_path,
+            "working_directory": working,
+            "recognition": found.reliability,
+            "source": {"path": workflow.path, "content_digest": workflow.digest,
+                       "job": job.id, "step": step.index, "byte_span": span,
+                       "span_method": "SEQUENTIAL_LITERAL_MATCH"},
+            "applicability": applicability(workflow, job, step, context.scenario),
+            "execution": "NOT_OBSERVED",
+            "failure_effect": failure_effect_for(job, step, &found),
+            "remote_enforcement": "NOT_OBSERVED"
+        }));
+    }
+    let step_env = scope.env.overlay(step.env.as_ref());
+    shell::step_unknowns(step, &id, unresolved);
+    local::inspect_script(&mut local::ScriptInvocation {
+        state: context.state,
+        build: context.build,
+        workflow,
+        job,
+        step,
+        working,
+        id: &id,
+        scenario: context.scenario,
+        env: &step_env,
+        restrictions,
+        unresolved,
+    });
+    if step.uses.is_some() {
+        local::inspect_action(&mut local::ActionInvocation {
+            build: context.build,
+            actions: scope.actions,
+            workflow,
+            job,
+            step,
+            id: &id,
+            scenario: context.scenario,
+            env: &step_env,
+            restrictions,
+            unresolved,
+        });
+    }
+    if step.command.is_some() && seen == (restrictions.len(), unresolved.len()) {
+        unresolved.push(format!(
+            "{id}: run command not recognised as a check; its exit status is not classified"
+        ));
+    }
+    step_summary(step, working)
 }
 
 fn command_span(
@@ -211,79 +255,4 @@ fn command_span(
     let span = crate::model::evidence::raw_byte_span_after(bytes, text.as_bytes(), *cursor)?;
     *cursor = usize::try_from(span.end).ok()?;
     Some(span)
-}
-
-fn summarize_matrix(workflow: &Workflow, job: &Job, unresolved: &mut Vec<String>) -> Value {
-    let matrix = matrix_summary(job.matrix.as_ref());
-    if matrix["status"] == "INCOMPLETE" {
-        unresolved.push(format!("{}/{}: dynamic matrix", workflow.path, job.id));
-    }
-    matrix
-}
-
-fn resolve_reusable(
-    workflow: &Workflow,
-    job: &Job,
-    all_workflows: &[Workflow],
-    unresolved: &mut Vec<String>,
-) -> bool {
-    let resolved = job.reusable.as_deref().is_some_and(|reference| {
-        reference
-            .strip_prefix("./")
-            .is_some_and(|path| all_workflows.iter().any(|workflow| workflow.path == path))
-    });
-    if job.reusable.is_some() && !resolved {
-        unresolved.push(format!(
-            "{}/{}: reusable workflow body unavailable",
-            workflow.path, job.id
-        ));
-    }
-    resolved
-}
-
-fn applicability(
-    workflow: &Workflow,
-    job: &Job,
-    step: &Step,
-    scenario: &scenario::Scenario,
-) -> &'static str {
-    let trigger = scenario::trigger(workflow, scenario);
-    if trigger != "TRIGGERED" {
-        return trigger;
-    }
-    if matches!(condition_class(job.condition.as_deref()), "FALSE")
-        || matches!(condition_class(step.condition.as_deref()), "FALSE")
-    {
-        return "SKIPPED";
-    }
-    if condition_class(job.condition.as_deref()) == "EXPRESSION"
-        || condition_class(step.condition.as_deref()) == "EXPRESSION"
-    {
-        "UNDETERMINED"
-    } else if !job.needs.is_empty() {
-        "UPSTREAM_UNKNOWN"
-    } else {
-        "APPLIES_LOCALLY"
-    }
-}
-
-fn failure_effect(job: &Job, step: &Step) -> &'static str {
-    match (
-        job.continue_on_error.as_deref(),
-        step.continue_on_error.as_deref(),
-    ) {
-        (Some("true"), _) | (_, Some("true")) => "SOFTENED",
-        (Some(value), _) | (_, Some(value)) if value != "false" => "UNDETERMINED",
-        _ => "PROPAGATES_IN_JOB",
-    }
-}
-
-fn failure_effect_for(job: &Job, step: &Step, found: &recognize::Found) -> &'static str {
-    if found.source_text.contains("|| true") {
-        "SOFTENED"
-    } else if found.source_text.starts_with("if ") || found.reliability == "KNOWN_COUNTEREXAMPLE" {
-        "UNDETERMINED"
-    } else {
-        failure_effect(job, step)
-    }
 }

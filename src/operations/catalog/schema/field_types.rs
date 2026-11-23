@@ -5,11 +5,12 @@ pub(crate) fn field_schema(tool: &str, name: &str) -> Value {
     if matches!(tool, "ci_restrictions" | "explain_restriction") && name == "scenario" {
         return json!({
             "type": "object",
-            "description": "Optional local scenario. For pull_request, branch means the base branch. No secrets or credentials.",
+            "description": "Optional local scenario. For pull_request, branch means the base branch. A push names one ref: branch or tag, not both. No secrets or credentials.",
             "additionalProperties": false,
             "properties": {
                 "event": {"type": "string", "description": "A GitHub Actions event name such as push or pull_request, in any case; another name is an error"},
-                "branch": {"type": "string", "description": "Short branch name; a leading refs/heads/ is removed"},
+                "branch": {"type": "string", "description": "Short branch name; a leading refs/heads/ is removed, and refs/tags/NAME is read as tag NAME"},
+                "tag": {"type": "string", "description": "Pushed tag name, event push only; a leading refs/tags/ is removed"},
                 "changed_files": {"type": "array", "items": {"type": "string"}, "description": "Repository-relative paths; backslashes become / and a leading ./ is removed. An empty, absolute or .. path is an error"}
             }
         });

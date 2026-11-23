@@ -2,8 +2,10 @@ use crate::language_fixture::Fixture;
 use blazingly_json::{Value, json};
 use weavatrix_rust::{Weavatrix, tools};
 
+mod gates;
 mod linkage;
 mod p2;
+mod triggers;
 
 #[test]
 fn local_ci_distinguishes_declarations_invocations_and_effects() {

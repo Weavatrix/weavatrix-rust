@@ -1,4 +1,4 @@
-use super::super::workflow::{self, Step};
+use super::super::workflow::{self, Job, Step, Workflow};
 use blazingly_json::{Map, Value, json};
 use yaml_rust2::Yaml;
 
@@ -102,11 +102,56 @@ pub(super) fn artifact(step: &Step) -> Value {
     })
 }
 
+/// An absent `if:` always runs, so it is `TRUE`.
 pub(super) fn condition_class(condition: Option<&str>) -> &'static str {
     match condition.map(str::trim) {
         None | Some("true") => "TRUE",
         Some("false") => "FALSE",
         Some(_) => "EXPRESSION",
+    }
+}
+
+/// An absent `continue-on-error:` is GitHub's default, false: a failure
+/// fails the job. Only a literal `true` softens it, and an expression is
+/// known only at run time.
+pub(super) fn continue_on_error_class(value: Option<&str>) -> &'static str {
+    match value.map(str::trim) {
+        None | Some("false") => "FALSE",
+        Some("true") => "TRUE",
+        Some(_) => "EXPRESSION",
+    }
+}
+
+/// A literal `continue-on-error: true` on the job or step softens a
+/// failure; an expression leaves it undetermined; absent or false
+/// propagates it.
+pub(super) fn failure_effect(job: &Job, step: &Step) -> &'static str {
+    let classes = [
+        continue_on_error_class(job.continue_on_error.as_deref()),
+        continue_on_error_class(step.continue_on_error.as_deref()),
+    ];
+    if classes.contains(&"TRUE") {
+        "SOFTENED"
+    } else if classes.contains(&"EXPRESSION") {
+        "UNDETERMINED"
+    } else {
+        "PROPAGATES_IN_JOB"
+    }
+}
+
+/// A `|| true` fallback softens the command itself; an `if` guard or a
+/// known-unsound check leaves the effect undetermined.
+pub(super) fn failure_effect_for(
+    job: &Job,
+    step: &Step,
+    found: &super::recognize::Found,
+) -> &'static str {
+    if found.source_text.contains("|| true") {
+        "SOFTENED"
+    } else if found.source_text.starts_with("if ") || found.reliability == "KNOWN_COUNTEREXAMPLE" {
+        "UNDETERMINED"
+    } else {
+        failure_effect(job, step)
     }
 }
 
@@ -118,96 +163,56 @@ pub(super) fn step_summary(step: &Step, working: Option<&str>) -> Value {
         "has_run": step.command.is_some(),
         "artifact": artifact(step),
         "condition": condition_class(step.condition.as_deref()),
-        "continue_on_error": condition_class(step.continue_on_error.as_deref()),
+        "continue_on_error": continue_on_error_class(step.continue_on_error.as_deref()),
         "working_directory": public_uses(working)
     })
 }
 
-/// `scope` is a substring of the workflow path. A scope that selects no
-/// workflow says so and lists, at most 20, the paths it could have named.
-pub(super) fn scope_echo(
-    result: &mut Value,
-    scope: &str,
-    matched: usize,
-    all: &[workflow::Workflow],
-) {
-    result["scope"] = json!(scope);
-    result["scope_matched"] = json!(matched);
-    if matched == 0 {
-        result["scope_available"] = json!(
-            all.iter()
-                .take(20)
-                .map(|workflow| workflow.path.as_str())
-                .collect::<Vec<_>>()
-        );
-        result["scope_available_total"] = json!(all.len());
+pub(super) fn job_summary(
+    workflow: &Workflow,
+    job: &Job,
+    all_workflows: &[Workflow],
+    unresolved: &mut Vec<String>,
+    steps: &[Value],
+) -> Value {
+    let reusable_resolved = resolve_reusable(workflow, job, all_workflows, unresolved);
+    let matrix = matrix_summary(job.matrix.as_ref());
+    if matrix["status"] == "INCOMPLETE" {
+        unresolved.push(format!("{}/{}: dynamic matrix", workflow.path, job.id));
     }
-}
-
-pub(super) fn page_side_channels(result: &mut Value, max: usize) {
-    let workflow_total = result["workflows"].as_array().map_or(0, Vec::len);
-    let workflows = result["workflows"].as_array().map(|workflows| {
-        workflows
-            .iter()
-            .take(max)
-            .map(slim_workflow)
-            .collect::<Vec<_>>()
-    });
-    if let Some(workflows) = workflows {
-        result["workflows"] = json!(workflows);
-    }
-    result["workflows_total"] = json!(workflow_total);
-    result["workflows_truncated"] = json!(workflow_total > max);
-    let read_total = result
-        .pointer("/config_inputs/read")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let read = result
-        .pointer("/config_inputs/read")
-        .and_then(Value::as_array)
-        .map(|read| {
-            read.iter()
-                .take(max)
-                .map(|item| {
-                    json!({
-                        "path": item["path"],
-                        "content_digest": item["content_digest"],
-                        "bytes": item["bytes"]
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-    if let Some(read) = read
-        && let Some(slot) = result.pointer_mut("/config_inputs/read")
-    {
-        *slot = json!(read);
-    }
-    if let Some(object) = result
-        .pointer_mut("/config_inputs")
-        .and_then(Value::as_object_mut)
-    {
-        object.insert("read_total".to_owned(), json!(read_total));
-        object.insert("read_truncated".to_owned(), json!(read_total > max));
-    }
-}
-
-fn slim_workflow(workflow: &Value) -> Value {
-    let jobs = workflow["jobs"].as_array().map(|jobs| {
-        jobs.iter()
-            .map(|job| {
-                json!({
-                    "id": job["id"],
-                    "steps": job["steps"].as_array().map_or(0, Vec::len)
-                })
-            })
-            .collect::<Vec<_>>()
-    });
     json!({
-        "path": workflow["path"],
-        "content_digest": workflow["content_digest"],
-        "triggers": workflow["triggers"],
-        "jobs": jobs
+        "id": job.id,
+        "needs": job.needs,
+        "outputs": job.outputs,
+        "runs_on": public_uses(job.runs_on.as_deref()),
+        "working_directory": public_uses(job.working_directory.as_deref().or(workflow.working_directory.as_deref())),
+        "matrix": matrix,
+        "condition": condition_class(job.condition.as_deref()),
+        "continue_on_error": continue_on_error_class(job.continue_on_error.as_deref()),
+        "reusable": public_uses(job.reusable.as_deref()),
+        "reusable_resolved": reusable_resolved,
+        "steps": steps
     })
+}
+
+fn resolve_reusable(
+    workflow: &Workflow,
+    job: &Job,
+    all_workflows: &[Workflow],
+    unresolved: &mut Vec<String>,
+) -> bool {
+    let resolved = job.reusable.as_deref().is_some_and(|reference| {
+        reference
+            .strip_prefix("./")
+            .is_some_and(|path| all_workflows.iter().any(|workflow| workflow.path == path))
+    });
+    if job.reusable.is_some() && !resolved {
+        unresolved.push(format!(
+            "{}/{}: reusable workflow body unavailable",
+            workflow.path, job.id
+        ));
+    }
+    resolved
 }
 
 pub(in crate::operations::ci) fn explain(

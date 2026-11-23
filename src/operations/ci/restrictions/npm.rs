@@ -63,18 +63,11 @@ pub(super) fn inspect(invocation: &mut ScriptInvocation<'_>, command: &str) {
             continue;
         };
         let nested = super::super::workflow::Step {
-            index: 0,
-            name: None,
             command: Some(body.to_owned()),
-            uses: None,
-            condition: None,
-            continue_on_error: None,
-            working_directory: None,
-            with: None,
+            ..Default::default()
         };
-        for found in
-            super::recognize::in_step(Some((invocation.build, invocation.working)), &nested)
-        {
+        let build = Some((invocation.build, invocation.working));
+        for found in super::recognize::in_step(build, invocation.env, &nested) {
             ordinal += 1;
             invocation.restrictions.push(json!({
                 "id": format!("{id}/npm/{}/{ordinal}", found.kind),
