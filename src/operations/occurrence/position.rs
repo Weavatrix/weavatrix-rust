@@ -47,20 +47,25 @@ pub(crate) struct GraphHit {
 ///
 /// Declaration nodes often span a whole item, so a call inside `run` is not
 /// a definition of `run`. The identifier under the cursor must match the
-/// declaration name. Usage edges still win over a same-sized name hit.
+/// declaration name. Among same-sized hits a usage of the name under the
+/// cursor wins over a usage of another name (an alias), which wins over a
+/// definition, whatever order the graph stores them in.
 pub(super) fn resolve(state: &RepositoryState, query: &Query) -> Option<GraphHit> {
     let identifier = identifier_at_query(state, query);
-    let mut best: Option<(u64, GraphHit)> = None;
+    let mut best: Option<(Rank, GraphHit)> = None;
     consider_usages(state, query, identifier.as_deref(), &mut best);
     consider_declarations(state, query, identifier.as_deref(), &mut best);
     best.map(|(_, hit)| hit)
 }
 
+/// Span area first, then usage of the name, usage of an alias, definition.
+type Rank = (u64, u8);
+
 fn consider_usages(
     state: &RepositoryState,
     query: &Query,
     identifier: Option<&str>,
-    best: &mut Option<(u64, GraphHit)>,
+    best: &mut Option<(Rank, GraphHit)>,
 ) {
     for edge in state.graph().edges() {
         if !is_reference_edge(&edge.kind) {
@@ -81,9 +86,10 @@ fn consider_usages(
         if !is_declarable(&target.kind) || !usage_applies(span, query, identifier, &target.label) {
             continue;
         }
+        let alias = u8::from(identifier != Some(target.label.as_str()));
         offer(
             best,
-            span_area(span),
+            (span_area(span), alias),
             GraphHit {
                 role: Role::Usage,
                 index,
@@ -99,7 +105,7 @@ fn consider_declarations(
     state: &RepositoryState,
     query: &Query,
     identifier: Option<&str>,
-    best: &mut Option<(u64, GraphHit)>,
+    best: &mut Option<(Rank, GraphHit)>,
 ) {
     let Some(identifier) = identifier else {
         return;
@@ -117,7 +123,7 @@ fn consider_declarations(
         let index = NodeIndex::new(u32::try_from(slot).unwrap_or(u32::MAX));
         offer(
             best,
-            span_area(span),
+            (span_area(span), 2),
             GraphHit {
                 role: Role::Definition,
                 index,
@@ -129,16 +135,9 @@ fn consider_declarations(
     }
 }
 
-fn offer(best: &mut Option<(u64, GraphHit)>, area: u64, hit: GraphHit) {
-    let tighter = match best {
-        None => true,
-        Some((best_area, best_hit)) => {
-            area < *best_area
-                || (area == *best_area && hit.role == Role::Usage && best_hit.role != Role::Usage)
-        }
-    };
-    if tighter {
-        *best = Some((area, hit));
+fn offer(best: &mut Option<(Rank, GraphHit)>, rank: Rank, hit: GraphHit) {
+    if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
+        *best = Some((rank, hit));
     }
 }
 

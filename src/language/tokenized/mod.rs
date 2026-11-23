@@ -6,6 +6,7 @@ mod go_grpc;
 mod kinds;
 mod next_route;
 mod node_http;
+mod script;
 mod swift;
 #[cfg(test)]
 mod tests;
@@ -130,12 +131,15 @@ impl LanguageAdapter for TokenizedAdapter {
     }
 
     fn parse(&self, source: SourceFile<'_>) -> Result<FileFacts> {
-        let mut facts = convert::convert(
-            &weavatrix_parse::extract(source.text, self.parse),
-            source.path,
-            source.text,
-            self.parse,
-        );
+        let mut parsed = weavatrix_parse::extract(source.text, self.parse);
+        let tokens = if is_script(self.parse) {
+            let tokens = weavatrix_parse::tokenize_lite(source.text, self.parse);
+            script::repair(&mut parsed, source.text, self.parse, &tokens);
+            tokens
+        } else {
+            Vec::new()
+        };
+        let mut facts = convert::convert(&parsed, source.path, source.text, self.parse, &tokens);
         if matches!(
             self.parse,
             weavatrix_parse::Language::Markdown | weavatrix_parse::Language::Mdx
@@ -166,10 +170,7 @@ impl LanguageAdapter for TokenizedAdapter {
             facts.domains.extend(regs.domains);
             facts.diagnostics.extend(regs.diagnostics);
         }
-        if matches!(
-            self.parse,
-            weavatrix_parse::Language::JavaScript | weavatrix_parse::Language::TypeScript
-        ) {
+        if is_script(self.parse) {
             super::web3::overlay_clients(source.path, source.text, &mut facts);
         }
         if self.parse == weavatrix_parse::Language::Xml {
@@ -181,4 +182,12 @@ impl LanguageAdapter for TokenizedAdapter {
         super::frameworks::augment_source(&mut facts, source.path, source.text);
         Ok(facts)
     }
+}
+
+/// JavaScript and TypeScript, whose parser facts the script pass corrects.
+fn is_script(parse: weavatrix_parse::Language) -> bool {
+    matches!(
+        parse,
+        weavatrix_parse::Language::JavaScript | weavatrix_parse::Language::TypeScript
+    )
 }

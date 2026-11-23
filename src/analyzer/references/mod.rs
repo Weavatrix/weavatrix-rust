@@ -3,6 +3,7 @@
 mod go;
 mod ids;
 mod rust;
+mod script;
 
 use super::imports::{ImportScopes, ImportedBinding};
 use crate::language::{Language, ReferenceFact};
@@ -129,9 +130,9 @@ fn resolve_name(scope: &Scope<'_>, item: &PendingReference) -> Option<Resolution
     // `JSON.parse` would still erase semantic evidence and can bind to an
     // unrelated declaration. Property reads such as `report.lines` are member
     // segments exactly like member calls, so every qualified script reference
-    // is refused, not only calls.
+    // is refused, not only calls - except a member of an imported module.
     if script && item.reference.qualified {
-        return None;
+        return script::module_member(scope, item, name);
     }
     if let Some(resolution) = lexical_resolution(scope, item, name) {
         return Some(resolution);

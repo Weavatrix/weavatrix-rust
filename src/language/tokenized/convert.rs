@@ -4,7 +4,7 @@ use crate::language::{
     FileFacts, ImportBindingFact, ImportFact, ReferenceFact, SymbolFact, SymbolLocator,
 };
 use weavatrix_graph::EdgeKind;
-use weavatrix_parse::{DeclarationKind, Facts};
+use weavatrix_parse::{DeclarationKind, Facts, Token};
 
 fn owner_is_type(facts: &Facts, name: &str) -> bool {
     facts.declarations.iter().any(|declaration| {
@@ -37,11 +37,13 @@ fn keep_declaration(facts: &Facts, path: &str, kind: DeclarationKind, owner: Opt
 }
 
 /// Converts parser facts into the language-neutral graph-builder contract.
+/// `tokens` is a script file's lite token stream, empty for other languages.
 pub(super) fn convert(
     facts: &Facts,
     path: &str,
     text: &str,
     parse: weavatrix_parse::Language,
+    tokens: &[Token],
 ) -> FileFacts {
     // protoc-gen-go emits one method per field accessor. The `.proto` file is
     // the contract; these getters would own the method census and the hubs.
@@ -71,6 +73,8 @@ pub(super) fn convert(
 
     let go_lines =
         (parse == weavatrix_parse::Language::Go).then(|| text.lines().collect::<Vec<_>>());
+    // The script pass already placed each passed name at its own position.
+    let expand_name_arguments = !super::is_script(parse);
     for reference in &facts.references {
         let (receiver, qualified) = selector(go_lines.as_deref(), reference);
         let owner = reference_owner(facts, reference, path);
@@ -94,6 +98,9 @@ pub(super) fn convert(
         // parser preserves these bindings (`register(handler)`,
         // `router.get(path, handler)`); keep them as reference evidence rather
         // than incorrectly classifying the supplied function as dead code.
+        if !expand_name_arguments {
+            continue;
+        }
         converted
             .references
             .extend(reference.name_arguments.iter().map(|name| ReferenceFact {
@@ -109,7 +116,7 @@ pub(super) fn convert(
         super::swift::apply_http_methods(facts, path, &mut converted.domains);
     }
     if super::node_http::is_script_source(path) {
-        super::node_http::apply(path, text, parse, &mut converted);
+        super::node_http::apply(path, text, tokens, &mut converted);
     }
     super::next_route::apply(path, facts, &mut converted);
     super::next_route::apply_actions(path, text, facts, &mut converted);

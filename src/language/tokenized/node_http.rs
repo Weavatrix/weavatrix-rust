@@ -21,13 +21,8 @@ pub(super) fn is_script_source(path: &str) -> bool {
 const HTTP_VERBS: &[&str] = &["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 const PATH_PROPERTIES: &[&str] = &["pathname", "path", "url"];
 
-pub(super) fn apply(
-    path: &str,
-    text: &str,
-    parse: weavatrix_parse::Language,
-    converted: &mut FileFacts,
-) {
-    let tokens = weavatrix_parse::tokenize_lite(text, parse);
+/// `tokens` is the file's lite token stream.
+pub(super) fn apply(path: &str, text: &str, tokens: &[Token], converted: &mut FileFacts) {
     let serves = tokens
         .iter()
         .any(|token| token.kind == TokenKind::Identifier && token.text(text) == "createServer");
@@ -35,14 +30,14 @@ pub(super) fn apply(
     while index < tokens.len() {
         let word = tokens[index].text(text);
         if word == "if"
-            && let Some(open) = opens_at(&tokens, text, index + 1)
-            && let Some(close) = matching_paren(&tokens, text, open)
+            && let Some(open) = opens_at(tokens, text, index + 1)
+            && let Some(close) = matching_paren(tokens, text, open)
         {
             condition_routes(path, text, &tokens[open + 1..close], serves, converted);
         }
         if (word == "loadFile" || word == "loadURL")
-            && let Some(open) = opens_at(&tokens, text, index + 1)
-            && let Some(close) = matching_paren(&tokens, text, open)
+            && let Some(open) = opens_at(tokens, text, index + 1)
+            && let Some(close) = matching_paren(tokens, text, open)
         {
             page_imports(path, text, &tokens[open + 1..close], converted);
             index = close + 1;

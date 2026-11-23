@@ -201,6 +201,15 @@
   is missing report `parent_missing`, analytics add `shallow_boundary`, and
   cross-repo answers set `history_truncated`. A root commit's changed files
   are its whole tree, as `git log --name-only` lists them.
+- JavaScript and TypeScript structure is corrected by an in-engine script
+  pass: an expression-bodied arrow, an interface method signature or an
+  overload no longer owns the declarations and calls after it, arrows with
+  destructured parameters are functions, files without semicolons split
+  statements correctly, a passed function name has its own position, and a
+  member call on a whole imported module (default export, namespace or
+  `require`) resolves to that module's declaration. A column inside a name
+  resolves like its first column, and a usage of the name under the cursor
+  wins over an alias or a definition of the same size.
 
 ## 2.17.17 - 2026-11-13
 
