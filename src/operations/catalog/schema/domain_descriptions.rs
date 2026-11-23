@@ -12,13 +12,9 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "page.next_cursor (v1:<offset>)"
         })),
-        ("n8n_context", "task") => Some(json!({
+        ("n8n_context" | "dify_context", "task") => Some(json!({
             "type": "string",
             "description": "Caller goal; echoed back, consumers are listed for every goal"
-        })),
-        ("dify_context", "task") => Some(json!({
-            "type": "string",
-            "description": "Caller goal; impact, change, rename, remove, delete or consumer wording lists the nodes that consume this one"
         })),
         ("web3_context" | "web3_impact", "task") => Some(json!({
             "type": "string",
