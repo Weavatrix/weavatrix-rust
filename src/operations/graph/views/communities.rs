@@ -36,7 +36,16 @@ fn community_number(value: &Value) -> Result<u64, String> {
 }
 
 fn connectivity(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let components = state.coupled_components();
+    // Fixture and test nodes form components of their own; a production view
+    // drops them and numbers what is left.
+    let filtered;
+    let components: &[Vec<NodeIndex>] =
+        if optional_bool(args, "include_non_product")?.unwrap_or(false) {
+            state.coupled_components()
+        } else {
+            filtered = super::product::product_components(state, state.coupled_components());
+            &filtered
+        };
     if let Some(id) = selected_community(args)? {
         return one_component(state, components, id, args);
     }

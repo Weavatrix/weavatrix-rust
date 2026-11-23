@@ -5,10 +5,12 @@
 //! index when one is already present. Unresolved stays unresolved: a unique
 //! repository name is not a definition.
 
+mod limits;
 mod path;
 mod position;
 mod references;
 mod report;
+mod scan;
 mod scip;
 
 use crate::engine::LabelMatch;
@@ -24,6 +26,7 @@ use report::{
 };
 use weavatrix_graph::NodeIndex;
 
+pub(crate) use limits::SeedLimits;
 pub(crate) use path::repo_relative_file;
 
 pub(crate) enum InspectSubject {

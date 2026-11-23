@@ -14,6 +14,7 @@ mod history;
 #[allow(dead_code)]
 mod memory;
 mod n8n;
+mod node_match;
 mod occurrence;
 pub(crate) mod parallel;
 mod perf;
@@ -31,7 +32,8 @@ mod visibility;
 mod web3;
 mod workflow;
 
-pub use catalog::{ToolDefinition, ToolProfile, catalog, catalog_for_profile};
+pub use catalog::{ToolDefinition, ToolProfile, catalog, catalog_for_profile, server_instructions};
+use catalog::{attach_repository_context, repository_context};
 pub(crate) use catalog::{reject_unknown_arguments, require_valid_output_format};
 
 pub(crate) use args::{
@@ -41,7 +43,7 @@ pub(crate) use args::{
 pub(crate) use occurrence::ambiguous_label;
 pub(crate) use visibility::{node_is_visible, node_path};
 
-use crate::engine::{RepositoryState, Weavatrix, display_root};
+use crate::engine::{Weavatrix, display_root};
 use blazingly_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -59,23 +61,27 @@ pub fn call(weavatrix: &mut Weavatrix, name: &str, arguments: Value) -> Result<V
     expect_repository(weavatrix, &arguments)?;
     if let Some(root) = scoped_repository(weavatrix, name, &arguments)? {
         let _envelope = token_budget::Envelope::hold(&arguments, || {
-            weavatrix.known_state(&root).map(repository_context)
+            let state = weavatrix.known_state(&root)?;
+            Some(repository_context(state, name, &arguments))
         });
         let mut report = dispatch_scoped(weavatrix, &root, name, &arguments)?;
         token_budget::annotate_unapplied(name, &arguments, &mut report)?;
         if let Some(state) = weavatrix.known_state(&root) {
-            attach_state_context(state, &mut report);
+            attach_repository_context(state, name, &arguments, &mut report);
         }
         token_budget::finalize(&mut report);
         return Ok(report);
     }
-    let _envelope =
-        token_budget::Envelope::hold(&arguments, || Some(repository_context(weavatrix.state())));
+    let _envelope = token_budget::Envelope::hold(&arguments, || {
+        Some(repository_context(weavatrix.state(), name, &arguments))
+    });
     let mut report = dispatch(weavatrix, name, &arguments)?;
     // A budget an operation cannot apply is reported, not refused: the answer
     // itself is never withheld.
     token_budget::annotate_unapplied(name, &arguments, &mut report)?;
-    attach_repository_context(weavatrix, &mut report);
+    // Every answer names the repository it came from, so a caller can detect a
+    // wrong active repository without a second round trip.
+    attach_repository_context(weavatrix.state(), name, &arguments, &mut report);
     token_budget::finalize(&mut report);
     Ok(report)
 }
@@ -175,29 +181,6 @@ fn expect_repository(weavatrix: &Weavatrix, args: &Value) -> Result<(), String> 
         "active repository is {}, not the expected {expected}. This process answers about its launch root. Relaunch it on the expected repository. open_repo changes that root only when the process was started with --allow-retarget",
         display_root(active)
     ))
-}
-
-/// Every answer names the repository, revision and graph age it came from, so
-/// a caller can detect a stale graph or a wrong active repository without a
-/// second round trip.
-fn attach_repository_context(weavatrix: &Weavatrix, report: &mut Value) {
-    attach_state_context(weavatrix.state(), report);
-}
-
-fn attach_state_context(state: &RepositoryState, report: &mut Value) {
-    let Some(object) = report.as_object_mut() else {
-        return;
-    };
-    object.insert("repository_context".to_owned(), repository_context(state));
-}
-
-fn repository_context(state: &RepositoryState) -> Value {
-    json!({
-        "root": display_root(state.root()),
-        "scan_revision": state.snapshot().revision,
-        "git_head": crate::engine::git_head(state.root()),
-        "graph_age_seconds": state.graph_age_seconds()
-    })
 }
 
 fn closed_library_tool(name: &str) -> String {

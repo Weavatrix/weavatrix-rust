@@ -10,26 +10,26 @@ fn measurement_field(name: &str) -> Option<Value> {
     match name {
         "measurements_file" => Some(json!({
             "type": "string",
-            "description": "Repository-relative tab- or comma-separated table the caller's harness wrote; comment rows starting with # are ignored, and rows without a finite metric are reported as skipped rather than dropped"
+            "description": "Repository-relative TSV or CSV; # rows are ignored, rows without a finite metric are reported as skipped"
         })),
         "metric" => Some(json!({
             "type": "string",
-            "description": "Column holding the measured number, for example nanoseconds per operation. The engine measures nothing itself: it correlates the caller's numbers with structural change"
+            "description": "Column of the measured number, such as nanoseconds per operation"
         })),
         "revision_column" => Some(json!({
             "type": "string",
             "default": "commit",
-            "description": "Column holding the Git revision each measurement was taken at; unresolvable revisions are reported as skipped"
+            "description": "Column of each measurement's Git revision; unresolvable ones are skipped"
         })),
         "min_delta_percent" => Some(json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Steps whose relative change is inside this band are reported as flat; set it from the noise floor that a repeated revision measures"
+            "description": "Steps inside this relative band are flat; use a repeated revision's noise floor"
         })),
         "max_revisions" => Some(json!({
             "type": "integer",
             "minimum": 2,
-            "description": "Most recent measurements to walk (default 12); each distinct revision costs one full analysis of that revision"
+            "description": "Most recent measurements walked (default 12)"
         })),
         _ => None,
     }
@@ -44,7 +44,7 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
         return Some(json!({
             "type": "array",
             "items": {"type": "string"},
-            "description": "Repository paths to bind to local checks and declared architecture rules. This does not read the git diff; pass the paths you care about."
+            "description": "Repository paths to bind; the git diff is not read"
         }));
     }
     if tool == "architecture_inventory" && name == "detail" {
@@ -52,13 +52,13 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "enum": ["summary", "full"],
             "default": "summary",
-            "description": "summary gives bounded architecture hypotheses, complete graph counts, readable paths, dominant coupling and cycle candidates; full returns the detailed evidence graph with paged edges. max_results or edge_cursor without detail implies full"
+            "description": "summary: bounded hypotheses and graph overview; full: the paged evidence graph. max_results or edge_cursor implies full"
         }));
     }
     if tool == "architecture_inventory" && name == "edge_cursor" {
         return Some(json!({
             "type": "string",
-            "description": "next_edge_cursor from a detail=full page; bound to the captured graph. Every list pages in step, so the page at that offset carries the next rows of edges, internal connectivity, components, packages, cycles, workspaces, and runners. Hypotheses are on the first page only; a cursor page names them in repeated_sections_omitted. Do not use for summary"
+            "description": "next_edge_cursor of a detail=full page, bound to the captured graph; continues every list in step. Not for summary"
         }));
     }
     if tool == "architecture_inventory" && name == "max_results" {
@@ -66,14 +66,14 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "type": "integer",
             "minimum": 1,
             "maximum": 500, "default": 50,
-            "description": "Rows per list on a detail=full page (default 50): edges, internal connectivity, components, packages, cycles, workspaces, and runners. Each list states its _total, page_truncated names the lists that continue past this page, and next_edge_cursor continues all of them. Present key forces detail=full. Summary plus this key is an error"
+            "description": "Rows per list on a detail=full page; each list states its _total and page_truncated names those that continue. Forces detail=full; an error with summary"
         }));
     }
     if name == "token_budget" && tool != "context_bundle" {
         return Some(json!({
             "type": "integer",
             "minimum": 1,
-            "description": "Approximate output ceiling in tokens (serialized bytes / 4); result arrays are trimmed from the tail to fit and the report states what was dropped"
+            "description": "Token ceiling (bytes / 4); trims tail rows"
         }));
     }
     if name == "relation_filter" {
@@ -89,7 +89,7 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "enum": ["file_pairs", "edges"],
             "default": "file_pairs",
-            "description": "Aggregate edge churn by source file, target file, and relation by default; request edges for individual edge provenance"
+            "description": "file_pairs aggregates churn by file pair and relation; edges adds per-edge provenance"
         }));
     }
     if tool == "perf_attribution"
@@ -107,7 +107,7 @@ fn git_fetch_field(name: &str) -> Option<Value> {
     match name {
         "url" => Some(json!({
             "type": "string",
-            "description": "Git remote: https, http, ssh, git, or file URL, scp-style git@host:path, or an absolute local path. A URL that embeds credentials is refused. A trailing .git names the same cache entry"
+            "description": "https, http, ssh, git, or file URL, git@host:path, or an absolute local path; a trailing .git is the same cache entry"
         })),
         "ref" => Some(json!({
             "type": "string",
@@ -132,23 +132,23 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
         ("run_audit", "include_tests") => Some(json!({
             "type": "boolean",
             "default": true,
-            "description": "When true (the default), attach revision-bound external test evidence if the caller supplied test_evidence or test_evidence_path. Weavatrix still does not execute tests"
+            "description": "Attach supplied test evidence (default true); tests never run"
         })),
         ("run_audit", "test_evidence") => Some(json!({
             "type": "object",
-            "description": "Inline weavatrix.test-evidence.v1 object. Mutually exclusive with test_evidence_path. The engine does not run the suite"
+            "description": "Inline weavatrix.test-evidence.v1 object; exclusive with test_evidence_path"
         })),
         ("run_audit", "test_evidence_path") => Some(json!({
             "type": "string",
-            "description": "Repository-relative JSON file with schema weavatrix.test-evidence.v1. Mutually exclusive with test_evidence"
+            "description": "Repository-relative weavatrix.test-evidence.v1 file; exclusive with test_evidence"
         })),
         ("semantic_link", "query") => Some(json!({
             "type": "string",
-            "description": "Phrase ranked against symbol names, paths, a short doc comment, the declaration line, and a short body with model weavatrix-token-hash-v1. Test paths rank lower. Deterministic and local. Not a neural embedding. Omit it only when vectors is a non-empty caller-supplied embedding array"
+            "description": "Phrase to rank; omit it only with non-empty vectors"
         })),
         ("semantic_link", "vectors") => Some(json!({
             "type": "array",
-            "description": "Caller-supplied embedding rows. Each object requires node (string graph id) and values (array of numbers). An empty array without query is an error and builds no links",
+            "description": "Caller embeddings: node (graph id) and values per row. An empty array without query is an error",
             "items": {
                 "type": "object",
                 "required": ["node", "values"],
@@ -161,11 +161,7 @@ fn tool_field(tool: &str, name: &str) -> Option<Value> {
         ("change_impact", "max_nodes") => Some(json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Combined cap on impacted nodes across every seed, including a file_scope file. Production callers are kept ahead of tests. The answer reports MAX_NODES when nodes were omitted. Default 40"
-        })),
-        ("get_dependents" | "list_endpoints", "repository") => Some(json!({
-            "type": "string",
-            "description": "Child directory inside the launch root. The call reads that graph and leaves the process pin unchanged. A relative path is joined to the launch root. An absolute path outside that root is refused"
+            "description": "Combined impacted-node cap over every seed, file_scope included (default 40); production callers before tests"
         })),
         _ => navigation_field(tool, name),
     }
@@ -177,11 +173,11 @@ fn trace_endpoint_field(name: &str) -> Option<Value> {
             "type": "string",
             "enum": ["exact", "prefix", "suffix"],
             "default": "exact",
-            "description": "How the path argument compares to the served route; exact is the default and refuses ends-with or starts-with shortcuts"
+            "description": "How path compares to the route; exact refuses prefix or suffix shortcuts"
         })),
         "handler_file" => Some(json!({
             "type": "string",
-            "description": "Repo-relative file (or unambiguous path suffix) that must expose the route; filters candidates and resolves same-route declarations across files"
+            "description": "Repo-relative file or unambiguous suffix that must expose the route"
         })),
         "method" => Some(json!({
             "type": "string",

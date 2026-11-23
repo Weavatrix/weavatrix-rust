@@ -35,6 +35,8 @@ pub(super) struct AnalysisState {
     /// The declaring type or function of every owned symbol: a Rust method's
     /// impl type, a Go method's receiver type, a Go function's locals.
     symbol_owners: HashMap<NodeId, String>,
+    /// The first `#[cfg]` variant of an item -> every variant of it.
+    variants: HashMap<NodeId, Vec<NodeId>>,
     pending_imports: Vec<PendingImport>,
     pending_reexports: Vec<PendingImport>,
     pending_references: Vec<PendingReference>,
@@ -94,6 +96,7 @@ impl AnalysisState {
             symbol_index: HashMap::new(),
             scoped_symbols: HashMap::new(),
             symbol_owners: HashMap::new(),
+            variants: HashMap::new(),
             pending_imports: Vec::new(),
             pending_reexports: Vec::new(),
             pending_references: Vec::new(),

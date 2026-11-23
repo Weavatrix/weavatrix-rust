@@ -206,6 +206,45 @@ fn a_path_scope_limits_attribution_to_the_declarations_inside_it() {
 }
 
 #[test]
+fn a_declaration_that_only_moved_is_counted_not_credited() {
+    let fixture = GitFixture::new();
+    fixture.write("src/alpha.js", ALPHA_BASE);
+    fixture.write("src/beta.js", BETA_BASE);
+    fixture.commit("baseline");
+    let first = head(&fixture);
+    // alpha's id changes with its start line; its text does not.
+    fixture.write("src/alpha.js", &format!("// note\n\n{ALPHA_BASE}"));
+    fixture.write("src/beta.js", BETA_SLOWER);
+    fixture.commit("moved alpha, slowed beta");
+    let second = head(&fixture);
+    fixture.write(
+        "results.tsv",
+        &format!("commit\tns\n{first}\t100\n{second}\t150\n"),
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(
+        &mut engine,
+        "perf_attribution",
+        json!({"measurements_file": "results.tsv", "metric": "ns"}),
+    )
+    .unwrap();
+
+    let step = &report["steps"][0];
+    assert_eq!(step["changed_symbols"], 1, "{report}");
+    assert_eq!(step["line_shifted_symbols"], 1, "{report}");
+    assert_eq!(step["moved_symbols"], 0, "{report}");
+    assert_eq!(step["symbols"][0]["label"], "beta");
+    let labels = report["by_symbol"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["label"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["beta"], "{report}");
+    assert_eq!(report["by_symbol"][0]["co_changed_at_best"], 1);
+}
+
+#[test]
 fn unusable_inputs_are_caller_errors_that_name_what_was_available() {
     let fixture = measured_repository();
     let mut engine = Weavatrix::open(&fixture.root).unwrap();

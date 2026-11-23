@@ -29,10 +29,14 @@ mod git_read_blob;
 mod health_cycles;
 #[path = "repo/health_nested_cargo.rs"]
 mod health_nested_cargo;
+#[path = "repo/line_shift/snapshot_identity.rs"]
+mod line_shift_identity;
 #[path = "repo/mermaid_flowcharts.rs"]
 mod mermaid_flowcharts;
 #[path = "repo/scan/scan_policy.rs"]
 mod scan_policy;
+#[path = "repo/slice_b/mod.rs"]
+mod slice_b;
 #[path = "repo/web3/consumers.rs"]
 mod web3_consumers;
 #[path = "repo/web3/integration.rs"]

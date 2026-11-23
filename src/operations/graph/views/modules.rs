@@ -12,6 +12,7 @@ pub fn module_map(state: &RepositoryState, args: &Value) -> Result<Value, String
         return Err("depth must be between 1 and 8".to_owned());
     }
     let include_non_product = optional_bool(args, "include_non_product")?.unwrap_or(false);
+    let scope = (!include_non_product).then(|| super::ProductScope::new(state));
     let mut modules = BTreeMap::<String, (u64, u64)>::new();
     for node in state.graph().nodes() {
         let Some(path) = node
@@ -22,7 +23,10 @@ pub fn module_map(state: &RepositoryState, args: &Value) -> Result<Value, String
         else {
             continue;
         };
-        if !include_non_product && crate::operations::health::is_non_product(path) {
+        if scope
+            .as_ref()
+            .is_some_and(|scope| scope.excludes_path(path))
+        {
             continue;
         }
         let segments = path.split('/').collect::<Vec<_>>();

@@ -18,6 +18,7 @@ pub(in crate::operations::health) use source::{product_sources, rust_cfg_test_li
 pub(in crate::operations) type Source = (String, String, String);
 
 /// Findings, files scanned, and whether the cap truncated the review.
+#[cfg(any(feature = "git", test))]
 pub(super) type RuntimeReview = (Vec<Value>, usize, bool);
 
 /// Runs the rule set over arbitrary source text for worktree and Git baselines.
@@ -26,17 +27,18 @@ pub(in crate::operations::health) fn runtime_findings(
     sources: impl IntoIterator<Item = Source>,
     max: usize,
 ) -> RuntimeReview {
-    runtime_findings_with_minimum(sources, max, 0)
+    let (mut findings, scanned) = review(sources, 0);
+    let truncated = findings.len() > max;
+    findings.truncate(max);
+    (findings, scanned, truncated)
 }
 
-fn runtime_findings_with_minimum(
-    sources: impl IntoIterator<Item = Source>,
-    max: usize,
-    min_severity: u8,
-) -> RuntimeReview {
+/// Every finding at or above `min_severity`, sorted by id, and the number of
+/// files read. The cap is applied by the caller, after counting, so a verdict
+/// and a total never depend on how many findings were asked for.
+fn review(sources: impl IntoIterator<Item = Source>, min_severity: u8) -> (Vec<Value>, usize) {
     let mut findings = Vec::new();
     let mut scanned = 0_usize;
-    let mut truncated = false;
     for (path, language, text) in sources {
         scanned += 1;
         let ignored_lines = if language == "rust" {
@@ -79,10 +81,6 @@ fn runtime_findings_with_minimum(
                     if !severity_at_least(severity, min_severity) {
                         continue;
                     }
-                    if findings.len() >= max {
-                        truncated = true;
-                        break;
-                    }
                     findings.push(json!({
                         "id": finding_id(rule.id, &path, line),
                         "rule": rule.id,
@@ -99,7 +97,7 @@ fn runtime_findings_with_minimum(
         }
     }
     findings.sort_by(|left, right| left["id"].as_str().cmp(&right["id"].as_str()));
-    (findings, scanned, truncated)
+    (findings, scanned)
 }
 
 /// Bounded runtime-correctness review over production source.
@@ -110,10 +108,12 @@ pub(super) fn runtime(
     min_severity: u8,
 ) -> Value {
     let threshold = if enabled { min_severity } else { u8::MAX };
-    let (findings, scanned, truncated) =
-        runtime_findings_with_minimum(product_sources(state), max, threshold);
+    let (mut findings, scanned) = review(product_sources(state), threshold);
+    let total = findings.len();
+    let truncated = total > max;
+    findings.truncate(max);
     json!({
-        "status": if findings.is_empty() {"PASS"} else {"REVIEW"},
+        "status": if total == 0 {"PASS"} else {"REVIEW"},
         "execution": {"status": "COMPLETE"},
         "static_analysis": {
             "present": true,
@@ -125,7 +125,7 @@ pub(super) fn runtime(
         },
         "rules": RULES.iter().map(|rule| rule.id).collect::<Vec<_>>(),
         "files_scanned": scanned,
-        "findings_total": findings.len(),
+        "findings_total": total,
         "truncated": truncated,
         "findings": findings,
         "caveat": "bounded syntax-context patterns over production source; no data-flow or execution",

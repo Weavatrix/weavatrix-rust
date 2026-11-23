@@ -7,8 +7,10 @@
 //! environments and package stores at any depth, generated output only
 //! directly under the repository root, and agent worktree copies anywhere.
 //! A nested `build/` that the repository ignores stays out through its own
-//! ignore files.
+//! ignore files, and Git's machine-local exclusions (`.git/info/exclude`,
+//! `core.excludesFile`) apply at a work tree root as Git applies them.
 
+use std::path::{Path, PathBuf};
 use weavatrix_scan::{ScanOptions, StandardSkips};
 
 /// Directory names skipped at any depth.
@@ -41,14 +43,46 @@ const WORKTREE_RULES: &[&str] = &[
     "!**/.claude/worktrees/**",
 ];
 
-/// Installs the shared policy on scanner options.
+/// Installs the shared policy on scanner options for a walk of `root`.
 ///
 /// Callers add their own override rules first: a later rule wins in
 /// weavatrix-scan, so the policy keeps a package store out even when a
 /// caller's glob would match it.
-pub(crate) fn apply(options: &mut ScanOptions) {
+pub(crate) fn apply(options: &mut ScanOptions, root: &Path) {
     options.standard_skips = StandardSkips::Disabled;
     options.override_rules.extend(override_rules());
+    honour_git_excludes(options, root);
+}
+
+/// Git's machine-local exclusions, `.git/info/exclude` and the global
+/// `core.excludesFile`, apply as Git applies them: their patterns are
+/// anchored at the work tree root, so they are read only when `root` is one.
+/// A linked worktree's `.git` is a file; Git reads `info/exclude` from the
+/// common directory it names, so that file is added explicitly.
+fn honour_git_excludes(options: &mut ScanOptions, root: &Path) {
+    let dot_git = root.join(".git");
+    if !dot_git.exists() {
+        return;
+    }
+    options.ignore_policy.git_exclude = true;
+    options.ignore_policy.git_global = true;
+    if let Some(shared) = linked_worktree_exclude(root, &dot_git)
+        && !options.ignore_policy.explicit_files.contains(&shared)
+    {
+        options.ignore_policy.explicit_files.push(shared);
+    }
+}
+
+/// `info/exclude` of the common Git directory behind a linked worktree.
+fn linked_worktree_exclude(root: &Path, dot_git: &Path) -> Option<PathBuf> {
+    if !dot_git.is_file() {
+        return None;
+    }
+    let pointer = std::fs::read_to_string(dot_git).ok()?;
+    let private = root.join(pointer.trim().strip_prefix("gitdir:")?.trim());
+    let common = std::fs::read_to_string(private.join("commondir")).ok()?;
+    let exclude = private.join(common.trim()).join("info").join("exclude");
+    exclude.is_file().then_some(exclude)
 }
 
 /// Nested directories named like root output that a scan still reads.
@@ -96,22 +130,17 @@ pub(crate) fn override_rules() -> impl Iterator<Item = String> {
 ///
 /// This mirrors the override rules for paths that are not walked, such as
 /// blobs of a Git revision or pairs another scanner produced.
-#[cfg_attr(not(any(feature = "git", feature = "clone")), allow(dead_code))]
+#[cfg_attr(not(feature = "git"), allow(dead_code))]
 pub(crate) fn excluded(relative: &str) -> Option<&'static str> {
     let segments = segments(relative);
     excluded_segments(&segments[..segments.len().saturating_sub(1)])
 }
 
 /// Why the shared policy prunes the directory at `relative`, if it does.
-#[cfg_attr(not(feature = "clone"), allow(dead_code))]
 pub(crate) fn excluded_directory(relative: &str) -> Option<&'static str> {
     excluded_segments(&segments(relative))
 }
 
-#[cfg_attr(
-    not(any(feature = "git", feature = "clone", feature = "search")),
-    allow(dead_code)
-)]
 fn segments(relative: &str) -> Vec<&str> {
     relative
         .trim_start_matches("./")
@@ -120,7 +149,6 @@ fn segments(relative: &str) -> Vec<&str> {
         .collect()
 }
 
-#[cfg_attr(not(any(feature = "git", feature = "clone")), allow(dead_code))]
 fn excluded_segments(directories: &[&str]) -> Option<&'static str> {
     for (index, segment) in directories.iter().enumerate() {
         if let Some(reason) = directory_reason(segment, index == 0) {

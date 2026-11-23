@@ -44,6 +44,16 @@ pub(in crate::operations) fn hot_paths(
         .filter(|(_, node)| node.span.is_some())
         .collect::<Vec<_>>();
     let complexities = file_complexities(state, &candidates);
+    // Fan-in counts the callers this view shows: test callers only count
+    // under include_tests, like the candidates themselves.
+    let mut caller_shown = BTreeMap::<usize, bool>::new();
+    let mut shown = |id: &str| {
+        state.graph().node_index(id).is_none_or(|index| {
+            *caller_shown
+                .entry(index.index())
+                .or_insert_with(|| crate::operations::node_is_visible(state, index.index(), args))
+        })
+    };
     let mut ranked = candidates
         .into_iter()
         .filter_map(|(slot, node)| {
@@ -59,7 +69,7 @@ pub(in crate::operations) fn hot_paths(
                 state
                     .graph()
                     .incoming_at(index)
-                    .filter(|edge| edge.kind == EdgeKind::Calls)
+                    .filter(|edge| edge.kind == EdgeKind::Calls && shown(edge.source.as_str()))
                     .count(),
             )
             .unwrap_or(u64::MAX);

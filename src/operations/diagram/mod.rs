@@ -77,10 +77,21 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
     };
     let node = state.node(index)?;
     let domains = view::owned_domains(state, node.id.as_str());
-    let relations = declared_neighbors(state, node, max_related);
-    let selected_bindings = bindings_for(state, node);
+    let mut relations = declared_neighbors(state, node);
+    let found = relations.len();
+    relations.truncate(max_related);
+    let mut selected_bindings = bindings_for(state, node);
+    let bindings_found = selected_bindings.len();
+    selected_bindings.truncate(BINDINGS_SHOWN);
     let fragments = fragments(state, node);
     let gaps = gaps(task, &selected_bindings);
+    let mut reasons = Vec::new();
+    if found > relations.len() {
+        reasons.push("max_related");
+    }
+    if bindings_found > selected_bindings.len() {
+        reasons.push("max_bindings");
+    }
     Ok(json!({
         "selected": {
             "id": node.id,
@@ -95,9 +106,12 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
         "fragments": fragments,
         "gaps": gaps,
         "bounds": {
-            "truncated": false,
+            "truncated": !reasons.is_empty(),
+            "found": found,
+            "shown": relations.len(),
+            "reasons": reasons,
             "revision": state.snapshot().revision,
-            "complete": gaps.is_empty(),
+            "complete": gaps.is_empty() && reasons.is_empty(),
             "runtime": false,
             "plane": "declared_architecture"
         }
@@ -116,8 +130,12 @@ fn bindings(state: &RepositoryState, path: Option<&str>, max: usize) -> Vec<Valu
         .collect()
 }
 
+/// Bindings shown for one element. They are matched over every binding in
+/// the repository first, so a later binding is never lost to the cap.
+const BINDINGS_SHOWN: usize = 24;
+
 fn bindings_for(state: &RepositoryState, node: &Node) -> Vec<Value> {
-    bindings(state, None, 24)
+    bindings(state, None, usize::MAX)
         .into_iter()
         .filter(|item| {
             item["element"].as_str() == Some(node.label.as_str())
@@ -126,7 +144,7 @@ fn bindings_for(state: &RepositoryState, node: &Node) -> Vec<Value> {
         .collect()
 }
 
-fn declared_neighbors(state: &RepositoryState, node: &Node, max: usize) -> Vec<Value> {
+fn declared_neighbors(state: &RepositoryState, node: &Node) -> Vec<Value> {
     state
         .graph()
         .edges()
@@ -150,7 +168,6 @@ fn declared_neighbors(state: &RepositoryState, node: &Node, max: usize) -> Vec<V
                 "span": other.span
             }))
         })
-        .take(max)
         .collect()
 }
 

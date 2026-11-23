@@ -10,18 +10,23 @@ schemas are authoritative.
 
 ## Graph and orientation
 
-- `graph_stats`: revision, freshness, and graph counts; the root is on
-  `repository_context`. The build's capability matrix is static, so it is
-  returned only with `include_capabilities`; `run_audit` takes the same
-  argument. Every walk
+- `graph_stats`: revision, freshness, and graph counts; the root, Git HEAD
+  and graph age are on `repository_context`. The build's capability matrix
+  is static, so it is returned only with `include_capabilities`; `run_audit`
+  takes the same argument. Every walk
   (graph, refresh, `search_code`, clones, revision blobs) shares one
   directory policy: `.git`, `.hg`, `.svn`, `.venv`, `__pycache__`,
   `node_modules`, `target`, `vendor`, `.worktrees` and `.claude/worktrees`
   are skipped at any depth, `build`, `dist` and `coverage` only directly
   under the repository root. A nested `build/` is source; one the repository
-  ignores stays out through its own ignore files. `scan_exclusions.directories`
-  names, at most 20, skipped directories that hold files the graph would read
-  and that Git does not ignore itself (`path`, `reason`, `candidate_files`).
+  ignores stays out through its own ignore files. At a work tree root the walk
+  also honours `.git/info/exclude` and the global `core.excludesFile` as Git
+  does. `scan_exclusions.directories` names, at most 20, skipped directories
+  that hold files the graph would read and that the repository's own ignore
+  files do not exclude (`path`, `reason`, `candidate_files`); reason
+  `git_info_exclude` or `git_global_excludes` marks one only those files
+  remove. `non_product_node_kinds` counts test, fixture, data and cfg(test)
+  module nodes.
   `module_map` and `run_audit.scope` carry the same object only when it is
   not empty.
 - `get_node`, `get_neighbors`: exact nodes and typed direct relationships. The neighbor seed and each neighbor node are id, label, kind, language, and span unless `response_detail` is `full`. A compact row also carries direction, relation, and, when present, coupling and the call line. Test and classified neighbors stay out unless opted in.
@@ -71,6 +76,15 @@ schemas are authoritative.
   summarized with their totals, and `detail: "full"` or `sections` returns
   them as produced.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
+  A symbol id encodes its start line, so `graph_diff`, `change_impact`
+  and `perf_attribution` pair what only one side has by file, kind and the
+  id without its position before calling it removed or added. Identical
+  content and start column is a line shift (`relocations.nodes_line_shifted`,
+  `line_shifted_symbols`, `change: line_shift`), anything else is a
+  modification, and the one declaration with the same text fingerprint in
+  another file or under another name is a move (`nodes.moved`,
+  `moved_symbols`, `change: relocated`). An ambiguous group stays removed
+  and added.
 - `select_tests`: the suites a change most plausibly needs to run - changed
   suites, runner naming conventions in reverse, and suites reached through
   bounded reverse dependencies.
@@ -309,9 +323,16 @@ release.
 Repository-state operations execute against an identified root and revision;
 results that cross repositories or revisions label those boundaries
 explicitly. Every answer carries `repository_context` with the root printed
-one way (no `\\?\` prefix, `/` separators), Git HEAD, scan revision, and graph
-age; `expected_repository` accepts that root or its bare folder name. Large
-collections expose `total`, `has_more`, and `next_cursor`.
+one way (no `\\?\` prefix, `/` separators) and `head`, the first 12 hex
+digits of Git HEAD. `graph_stats`, `list_known_repos`, `open_repo`,
+`rebuild_graph`, and any call with `response_detail` full carry the full block:
+`root`, `git_head`, `graph_age_seconds`, and `scan_revision`, minus a revision
+the answer already prints. `run_audit` and `trace_api_contract` always carry
+`scan_revision`, the value revision-bound evidence names.
+`expected_repository` accepts that root or its bare folder name. The four
+envelope arguments are one line each in the schemas; `server_instructions()`
+explains them once for the MCP `initialize` result. Large collections expose
+`total`, `has_more`, and `next_cursor`.
 Evidence records carry extractor, evidence class, confidence, and optional
 source span. Ambiguous short symbol names are rejected instead of attached to
 a guessed target.

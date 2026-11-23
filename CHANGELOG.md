@@ -29,7 +29,79 @@
   verdict it would produce. prepare_change and ci_protection normalize
   backslash, `./` and in-root absolute paths; ci_protection refuses an empty
   list and a path missing from the worktree.
+- `repository_context` is compact by default: `root` and `head` (the first
+  12 hex digits of Git HEAD). `graph_stats`, `list_known_repos`, `open_repo`,
+  `rebuild_graph` and any call with `response_detail` full carry the full
+  block (`root`, `git_head`, `graph_age_seconds`, `scan_revision`), and a
+  revision the answer already prints is not repeated, so `graph_stats` no
+  longer prints its hash twice. `run_audit` and `trace_api_contract` keep
+  `scan_revision`, the value their revision-bound evidence names.
+- `tools/list` for the 66-tool catalog is 40.7% smaller on the wire
+  (155,130 to 92,017 bytes through the 1.17.19 host). The four envelope arguments are one line each in every schema, and
+  `tools::server_instructions()` holds the full explanation for a host to send
+  once in the MCP `initialize` result. Tool and field descriptions no longer
+  repeat what another field's schema states, and an empty `required` list is
+  omitted. Every tool, field, enum and default is unchanged.
+- Snapshot comparisons no longer report a declaration that only moved as
+  removed and added. Symbol ids keep their encoded start line; `graph_diff`,
+  `change_impact` (and the impact inside `verified_change`) and
+  `perf_attribution` first pair what only one side has by file, kind and the
+  id without its position (an owner-scoped `domain:*` id by its owner without
+  the position), namesakes by unique content and then in order of occurrence;
+  an uneven group stays removed and added. A pair is a pure line shift only
+  when its content and start column are equal, so `fn f` becoming
+  `pub(super) fn f` is a change. The one removed and the one added
+  declaration with the same kind and declaration-text fingerprint in another
+  file or under another name is a move.
+- `graph_diff` counts exclude these pairs. A new `relocations` object counts
+  `nodes_line_shifted`, `nodes_moved` and `edges_line_shifted` (an edge equal
+  once its paired endpoints are renamed, apart from its provenance line);
+  `nodes.moved` lists the moves, and each `nodes.changed` row states `change`
+  and `matched_by` (`id`, `line_free_id`, or `fingerprint` for a move whose
+  declaration line also changed). A same-id node whose only difference is
+  its span is a line shift, not a change. `change_impact` reports a moved
+  declaration with the same fingerprint as `relocated`, an owner-scoped
+  domain node that only followed its owner as `line_shift`, and a
+  declaration whose text before the name changed as `signature`.
+  `perf_attribution` steps gain `line_shifted_symbols` and `moved_symbols`;
+  those declarations are not credited with the step delta.
+- Completeness flags no longer overclaim. `get_dependents` (label seed),
+  `find_references`, `shortest_path` and `query_graph` say
+  `evidence_completeness` INCOMPLETE, with a `limits` list naming why, when a
+  bound cut the answer (`max_nodes`, `max_depth`, `max_work`, `max_hops`,
+  `max_edges`, `token_budget`) or a known extraction limit applies to the seed:
+  `receiver_calls_partial` for a Rust method, `same_name_twin` for a same-kind,
+  same-name declaration in the same file, `unlinked_call_sites` when the
+  seed's own file calls it on a line no edge records, and (references only)
+  `unlisted_use_imports` for `use` lines that are not rows. The last two carry
+  their `file:line` evidence. `stop_reason` still says whether a bound stopped
+  the walk. A `query_graph` budget trims edges farthest from the seeds first.
+- `map_stacktrace` counts every frame: `total_frames` is the full count and a
+  `max_frames` cut is INCOMPLETE with `omitted_frames`. `diagram_context` and
+  `agent_context` bounds count the relations `max_related` cut, and
+  `diagram_context` matches bindings over all of them before its cap.
+  `run_audit` takes its verdict and `findings_total` from the full finding set,
+  so `max_findings: 0` no longer turns findings into PASS. `search_code` keeps
+  its first match when `token_budget` is below one match and names the cut in
+  `limits`.
 
+- The scan honours `.git/info/exclude` (including a linked worktree's shared
+  one) and the global `core.excludesFile` at a work tree root, as Git does,
+  and `scan_exclusions` names what they and the directory policy left out.
+  `find_duplicates` compares exactly the graph scanner's files: when the
+  clone scanner's own walk of the root would read more, it runs on the
+  largest directories whose walk does not (`statistics.detector_runs`), so
+  agent worktree copies no longer push the default call over the candidate
+  limit or hide the main tree's pairs. Nothing is written to disk for it. A
+  detector limit is reported as a limit, and skipped over-common buckets are
+  counted in `statistics`.
+- Production views treat `testdata`/`__fixtures__` directories, benchmark and
+  result data files, and Rust files only a `#[cfg(test)] mod` declares as
+  non-product: `module_map`, `list_communities` (both views),
+  `get_community`, `architecture_inventory` components, `god_nodes` and
+  `hot_path_review` fan-in, which now counts only visible callers.
+  `graph_stats` adds `non_product_node_kinds`; `include_non_product: true`
+  still shows everything.
 - Rust calls resolve through the module tree the source declares.
   `spans::trim_pairs()`, `super::m::f()`, `crate::a::b::f()`, `self::f()`,
   `use x as y` aliases, `pub use` re-exports, unambiguous glob imports,
@@ -63,6 +135,28 @@
   an import of the defining module`, which runtime cycles trust.
 - The Rust module walk remembers each lookup for one reference, so glob
   cycles (`pub use child::*` with `use super::*`) cost one visit per module.
+- Rust method calls through a receiver are calls edges. `self.m()` binds to
+  `m` of the implementing type in any of its impls, in any file
+  (`resolved as a method on the implementing type`). `state.m()` binds to the
+  method of the type a parameter or `let` declares (`state: &RepositoryState`;
+  `resolved through the receiver's declared type`); a shadowing `let`, closure
+  parameter or pattern ends that type. Any other receiver binds only to the
+  one repository method of that name, never for a common standard-library
+  name (`clone`, `len`, `get`, `push`, ...), only when the method's type is in
+  scope of the calling file, and never on what another method returned
+  (`state.graph().node(..)`); those edges say `resolved as the only repository
+  method of this name` with `medium` confidence. A declared type that is not a
+  repository type never falls back to that rule. A method call edge starts at
+  the method name, so `go_to_definition` and `find_references` work at the
+  call column and a chained call is on the line that names it.
+- Calls inside `json!` (keys and values of nested objects and arrays),
+  `assert!`/`assert_eq!`/`assert_ne!` and their `debug_` forms, `panic!`,
+  `unreachable!`, `todo!`, `unimplemented!` and `vec!` are calls edges of the
+  enclosing function. An item declared once per `#[cfg]` variant in one module
+  (`changes` under `feature = "git"` and `not(feature = "git")`) is no longer
+  an ambiguity: a reference to it is an edge to every variant, since the build
+  compiles exactly one of them. A variant calling its own name reaches only
+  itself.
 
 - One directory policy for every repository walk: the graph build and
   refresh, `search_code`, `find_duplicates`, and revision blobs for
@@ -87,6 +181,22 @@
   dropped inside agent worktrees as `suppressed.policy_excluded_pairs`.
 - A truncated `search_code` answer over nested roots keeps the first matches
   by repository path.
+- Every Git-reading tool resolves revisions through one resolver with Git's
+  syntax and precedence: full and abbreviated object ids (an ambiguous prefix
+  is an error that lists every candidate), `origin/main`, `remotes/origin/main`,
+  `origin` (its `HEAD`), tags (annotated tags peel to their commit), `@`,
+  `~N`, `^N`, `^{commit}`-style peels and mixed chains such as `HEAD~2^2~1`.
+  A full id that is not in the object store is refused instead of failing
+  later, so `perf_attribution` skips it. `A..B` is accepted where a tool
+  compares two revisions (`git_history` revision, `graph_diff` base_ref,
+  `change_impact`/`select_tests` base, `cross_repo_git` diff) and refused by
+  name elsewhere; `A...B`, reflog and `REV:PATH` forms are refused.
+  `git_read_blob` says when a path names a directory rather than a file.
+- `git_history` analytics and `cross_repo_git` histories and shared_commits
+  stop at a shallow-clone boundary instead of failing: commits whose parent
+  is missing report `parent_missing`, analytics add `shallow_boundary`, and
+  cross-repo answers set `history_truncated`. A root commit's changed files
+  are its whole tree, as `git log --name-only` lists them.
 
 ## 2.17.17 - 2026-11-13
 

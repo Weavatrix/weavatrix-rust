@@ -9,8 +9,7 @@ use {
     crate::operations::{optional_bool, optional_str, optional_u64},
     std::collections::{BTreeSet, HashMap},
     weavatrix_clone::{
-        CloneConfig, CloneDetector, ClonePair, CloneReport, DetectionMode, RepositoryCloneDetector,
-        Similarity,
+        CloneConfig, CloneDetector, CloneError, ClonePair, CloneReport, DetectionMode, Similarity,
     },
 };
 
@@ -73,49 +72,13 @@ pub(in crate::operations) fn duplicates(
         return repos::across(state, args);
     }
     let detector = clone_detector(args)?;
-    let mut report = RepositoryCloneDetector::new(detector)
-        .detect(state.root())
-        .map_err(|error| error.to_string())?;
-    if optional_bool(args, "include_strings")?.unwrap_or(false) {
-        merge(&mut report, string_payloads(state, detector)?);
-    }
-    // weavatrix-clone's own scan prunes nested build/dist/coverage by name;
-    // the graph reads them, so they get a fragment pass of their own.
-    let nested_files = match sources::nested_output_pass(state, detector)? {
-        Some((nested, files)) => {
-            report.statistics.source_files = report.statistics.source_files.saturating_add(files);
-            report.statistics.verified_pairs = report
-                .statistics
-                .verified_pairs
-                .saturating_add(nested.pairs.len());
-            report.pairs.extend(nested.pairs);
-            files
-        }
-        None => 0,
-    };
+    let (report, scope) = repository_report(state, detector, args)?;
     let CloneReport {
         families: raw_families,
         pairs: mut raw_pairs,
         statistics,
     } = report;
-    // It also reads agent worktree copies, which the graph's policy prunes:
-    // their pairs are dropped and counted, and a family is only comparable
-    // when two of its members are outside them.
-    let outside = |path: &str| crate::analyzer::scan_policy::excluded(path).is_none();
-    let raw_family_count = raw_families
-        .iter()
-        .filter(|family| {
-            family
-                .members
-                .iter()
-                .filter(|site| outside(&site.path))
-                .count()
-                >= 2
-        })
-        .count();
-    let before = raw_pairs.len();
-    raw_pairs.retain(|pair| outside(&pair.left.path) && outside(&pair.right.path));
-    let policy_pairs = before - raw_pairs.len();
+    let raw_family_count = raw_families.len();
     // Token windows start and end mid-line; report only the lines the match
     // covers completely so the evidence below survives a byte comparison.
     spans::trim_pairs(
@@ -152,8 +115,53 @@ pub(in crate::operations) fn duplicates(
         suppressed_pairs,
         low_signal,
     );
-    render::policy_scope(&mut rendered, policy_pairs, nested_files);
+    render::scope(&mut rendered, &statistics, scope);
     Ok(rendered)
+}
+
+/// The repository detector over exactly the graph's files, plus the passes it
+/// cannot make itself: string payloads on request, and function fragments for
+/// nested output, loose files and pairs across two runs.
+#[cfg(feature = "clone")]
+fn repository_report(
+    state: &RepositoryState,
+    detector: CloneDetector,
+    args: &Value,
+) -> Result<(CloneReport, render::RunScope), String> {
+    let plan = sources::plan(state)?;
+    let mut report = sources::runs(state, detector, &plan)?;
+    if optional_bool(args, "include_strings")?.unwrap_or(false) {
+        merge(&mut report, string_payloads(state, detector)?);
+    }
+    let mut scope = render::RunScope {
+        runs: plan.roots.len(),
+        at_root: plan.roots.len() == 1 && plan.roots[0].is_empty(),
+        nested_files: 0,
+        loose_files: 0,
+    };
+    if let Some((extra, nested, loose)) = sources::fragment_pass(state, detector, &plan)? {
+        let statistics = &mut report.statistics;
+        statistics.source_files = statistics.source_files.saturating_add(nested + loose);
+        statistics.verified_pairs = statistics.verified_pairs.saturating_add(extra.pairs.len());
+        report.pairs.extend(extra.pairs);
+        scope.nested_files = nested;
+        scope.loose_files = loose;
+    }
+    Ok((report, scope))
+}
+
+/// A detector error, with a limit named as a limit: the run stopped and
+/// reports nothing, which is not the same as reporting no clones.
+#[cfg(feature = "clone")]
+fn clone_error(error: CloneError) -> String {
+    match error {
+        CloneError::CapacityExceeded { resource, limit } => format!(
+            "find_duplicates stopped at a detector limit: {resource} exceeds {limit}. No clone \
+             result is reported, which does not mean there are no clones; set repository to a \
+             subdirectory or raise min_tokens to bound the run"
+        ),
+        other => other.to_string(),
+    }
 }
 
 /// Clone evidence over embedded string payloads, on the same thresholds.
@@ -164,7 +172,7 @@ fn string_payloads(
 ) -> Result<CloneReport, String> {
     detector
         .detect(&strings::fragments(state))
-        .map_err(|error| error.to_string())
+        .map_err(clone_error)
 }
 
 /// Folds a second pass into the report the caller receives.

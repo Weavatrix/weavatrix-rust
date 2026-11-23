@@ -8,50 +8,50 @@ pub(super) fn documented(tool: &str, name: &str) -> Option<Value> {
         ("query_graph" | "get_dependents", "include_frontier") => Some(json!({
             "type": "boolean",
             "default": false,
-            "description": "List the hops the node cap cut, as from and to node ids and the relation, at most 200. Without it omitted.count still counts every cut hop and omitted.listed is 0"
+            "description": "List up to 200 hops the node cap cut (from, to, relation); omitted.count always counts them"
         })),
         ("query_graph", "max_nodes") => Some(json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Nodes the walk may add beyond its seeds (default 80 from exact seeds, 30 from a question). Seeds never count against it"
+            "description": "Nodes added beyond the seeds (default 80 from exact seeds, 30 from a question)"
         })),
         ("get_dependents", "max_nodes") => Some(json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Most dependents returned (default 40). The seeds, every declaration of a path seed included, never count against it"
+            "description": "Most dependents returned (default 40); seeds never count"
         })),
         ("get_dependents", "include_seeds") => Some(json!({
             "type": "boolean",
             "default": false,
-            "description": "With a path seed, also list every seed declaration of that file. seed_count always counts them"
+            "description": "List a path seed's declarations; seed_count always counts them"
         })),
         ("change_impact", "max_changed_symbols") => Some(json!({
             "type": "integer",
             "minimum": 0,
-            "description": "Most changed declarations listed (default 25), walked edits first. changed_symbols_total and change_counts count every one"
+            "description": "Changed declarations listed (default 25); changed_symbols_total counts all"
         })),
         ("change_impact", "include_line_shifts") => Some(json!({
             "type": "boolean",
             "default": false,
-            "description": "Also list declarations that only moved (change line_shift). They are never walked and are always counted on change_counts"
+            "description": "Also list declarations that only moved (line_shift); always counted, never walked"
         })),
         ("change_impact", "response_detail") => Some(json!({
             "type": "string",
             "enum": ["compact", "full"],
             "default": "compact",
-            "description": "compact lists at most 100 changed_files and 20 git.changes rows, names each witness node by node_id and counts contains witnesses. full lists every changed file, git change and witness with its node, and every changed declaration line shifts included unless max_changed_symbols is set. Totals are on both"
+            "description": "full lists every changed file, git change, and witness with its node, and every changed declaration (line shifts included) unless max_changed_symbols is set; totals are on both"
         })),
         ("architecture_inventory", "response_detail") => Some(json!({
             "type": "string",
             "enum": ["compact", "full"],
             "default": "compact",
-            "description": "Rows on a detail=full page. compact keeps ids, counts, base edge indices and one evidence file pair per edge, and at most 8 members per cycle row. full keeps every row as the analysis produced it: evidence samples with provenance, condition groups, histograms, entity keys and build records. The page window and totals are the same. Present key forces detail=full"
+            "description": "Row shape on a detail=full page: compact keeps ids, counts, base edge indices, one evidence file pair per edge, and 8 members per cycle; full keeps every row with provenance. Present key forces detail=full"
         })),
         ("verified_change", "detail") => Some(json!({
             "type": "string",
             "enum": ["summary", "full"],
             "default": "summary",
-            "description": "summary keeps the verdict, blockers, edit contexts, data flow and test evidence, and shortens changeImpact, graphBaseline, architecture, audit, duplicates and apiContract to their states, counts and first rows. full returns every section as the checks produced it. The verdict always reads the complete checks"
+            "description": "summary shortens changeImpact, graphBaseline, architecture, audit, duplicates, and apiContract to states, counts, and first rows; full returns them as produced"
         })),
         ("verified_change", "sections") => Some(json!({
             "type": "array",

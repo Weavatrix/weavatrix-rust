@@ -1,7 +1,9 @@
+use super::bounds::{mark_budget_cut, ordered_edges};
 use super::relation_filter;
-use super::seeds::resolve_seeds;
+use super::seeds::{WalkChoice, resolve_seeds, walk_choice};
 use super::walk::traverse;
 use crate::engine::{LabelMatch, RepositoryState};
+use crate::operations::occurrence::SeedLimits;
 use crate::operations::{optional_bool, optional_str, optional_u64};
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
@@ -26,29 +28,12 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         .unwrap_or(usize::MAX)
         .saturating_add(resolved.seeds.len());
     let include_frontier = optional_bool(args, "include_frontier")?.unwrap_or(false);
-    // An explicit intent outranks the one a question implies; an explicit
-    // flow_direction outranks both.
-    let intent = match optional_str(args, "intent")? {
-        Some(intent) => Some((intent, intent_direction(intent)?)),
-        None => resolved.intent.zip(resolved.direction),
-    };
-    let direction = match optional_str(args, "flow_direction")? {
-        Some("forward") => Direction::Outgoing,
-        Some("backward") => Direction::Incoming,
-        Some("both") => Direction::Both,
-        Some(other) => {
-            return Err(format!(
-                "flow_direction must be forward, backward, or both, not {other:?}"
-            ));
-        }
-        None => intent.map_or(Direction::Both, |(_, direction)| direction),
-    };
-    let traversal = optional_str(args, "mode")?;
-    let dfs = match traversal {
-        None | Some("bfs") => false,
-        Some("dfs") => true,
-        Some(other) => return Err(format!("mode must be bfs or dfs, not {other:?}")),
-    };
+    let WalkChoice {
+        intent,
+        direction,
+        traversal,
+        dfs,
+    } = walk_choice(args, &resolved)?;
     let relations = relation_filter(state, args)?;
     let walk = traverse(
         state,
@@ -68,12 +53,11 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
                 .then(|| json!({"node": super::compact_node(node), "distance": distance}))
         })
         .collect::<Vec<_>>();
-    let edges = walk
-        .edges
+    let budget = crate::operations::token_budget::requested(args)?;
+    let edges = ordered_edges(state, &walk, args, budget.is_some())
         .iter()
         .filter_map(|index| state.graph().edge_at(*index).map(super::compact_edge))
         .collect::<Vec<_>>();
-    let budget = crate::operations::token_budget::requested(args)?;
     let mut bounds = walk.report(state.graph(), include_frontier);
     let mut report = json!({
         "nodes": nodes,
@@ -81,7 +65,7 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "truncated": !walk.evidence_complete(),
         "resolved_seeds": seed_summaries(state, &resolved.seeds),
         "alternatives": seed_summaries(state, &resolved.alternatives),
-        "intent": intent.map(|(name, _)| name),
+        "intent": intent,
         "tokens": resolved.tokens
     });
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
@@ -92,6 +76,14 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             object.insert("traversal".to_owned(), json!(traversal));
         }
     }
+    let calls = relations
+        .as_ref()
+        .is_none_or(|kinds| kinds.contains("calls"));
+    SeedLimits::of(state, &resolved.seeds, calls).annotate(
+        &mut report,
+        "evidence_completeness",
+        &walk.cuts(),
+    );
     // Bookkeeping and echo go before evidence: the frontier, then the
     // unchosen seed candidates, then edges, and nodes last.
     crate::operations::token_budget::fit(
@@ -102,23 +94,10 @@ pub fn query(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let dropped = report["token_budget"]["dropped_items"]
         .as_u64()
         .unwrap_or(0);
-    if dropped > 0
-        && let Some(value) = report.pointer_mut("/truncated")
-    {
-        *value = json!(true);
+    if dropped > 0 {
+        mark_budget_cut(&mut report);
     }
     Ok(report)
-}
-
-/// The walk direction an explicit `intent` selects.
-fn intent_direction(intent: &str) -> Result<Direction, String> {
-    match intent {
-        "callers" => Ok(Direction::Incoming),
-        "callees" | "imports" => Ok(Direction::Outgoing),
-        other => Err(format!(
-            "intent must be callers, callees, or imports for query_graph, not {other:?}"
-        )),
-    }
 }
 
 pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String> {
@@ -176,6 +155,14 @@ pub fn dependents(state: &RepositoryState, args: &Value) -> Result<Value, String
     if let (Some(object), Some(extra)) = (report.as_object_mut(), bounds.as_object_mut()) {
         object.append(extra);
     }
+    // A label names one symbol, whose known extraction limits apply; a path
+    // seeds every declaration of a file and is bounded by the walk alone.
+    let limits = if optional_str(args, "label")?.is_some_and(|label| !label.trim().is_empty()) {
+        SeedLimits::of(state, &seeds, true)
+    } else {
+        SeedLimits::default()
+    };
+    limits.annotate(&mut report, "evidence_completeness", &walk.cuts());
     Ok(report)
 }
 

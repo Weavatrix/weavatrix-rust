@@ -63,7 +63,7 @@ impl Analyzer {
         let sink = Arc::clone(&parsed);
         let languages = Arc::clone(&self.languages);
         let visit = Scanner::new(&repository)
-            .options(self.scan_options())
+            .options(self.scan_options(&repository))
             .visit_content_manifest(move |_| {
                 let languages = Arc::clone(&languages);
                 let mut bytes = Vec::new();
@@ -139,7 +139,7 @@ impl Analyzer {
         repository: &Path,
         previous: Option<&ScanReport>,
     ) -> Result<ScanReport> {
-        let scanner = Scanner::new(repository).options(self.scan_options());
+        let scanner = Scanner::new(repository).options(self.scan_options(repository));
         Ok(match previous {
             Some(previous) => scanner.scan_incremental(previous)?,
             None => scanner.scan()?,
@@ -200,7 +200,7 @@ impl Analyzer {
         Ok((snapshot, integrated_at, resolved_at))
     }
 
-    fn scan_options(&self) -> ScanOptions {
+    fn scan_options(&self, root: &Path) -> ScanOptions {
         let extensions = self
             .languages
             .extensions()
@@ -215,7 +215,7 @@ impl Analyzer {
             .max(crate::language::DIFY_DEFAULT_FILE_BYTES);
         options.content_discovery = ContentDiscoveryMode::BufferedParallel;
         options.evidence = EvidenceMode::SelectedFiles;
-        scan_policy::apply(&mut options);
+        scan_policy::apply(&mut options, root);
         options.file_types = NamedFileTypes::new()
             .with_globs("native-build", NATIVE_BUILD_FILES.iter().copied())
             .select(["native-build"]);
@@ -238,7 +238,7 @@ impl Analyzer {
     pub(crate) fn scan_exclusions(&self, root: &Path, scan: &ScanReport) -> ScanExclusions {
         let files = scan.files.iter().map(|file| file.relative.clone());
         let reads = |path: &str| self.reads_file_name(path);
-        scan_exclusions::probe(root, files, &reads, &self.scan_options())
+        scan_exclusions::probe(root, files, &reads, &self.scan_options(root))
     }
 }
 

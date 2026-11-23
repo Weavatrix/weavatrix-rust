@@ -116,7 +116,7 @@ fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
         })),
         ("cross_repo_git", "repositories") => Some(json!({
             "type": "array",
-            "description": "Local repositories. A path string, or an object with path and an optional name.",
+            "description": "Local repositories, each a path or {path, name}",
             "items": {
                 "oneOf": [
                     {"type": "string"},
@@ -134,7 +134,7 @@ fn documented_object_array(tool: &str, name: &str) -> Option<Value> {
         ("architecture_inventory" | "find_duplicates", "repositories") => Some(json!({
             "type": "array",
             "maxItems": 8,
-            "description": "Local repositories. A path string, or an object with path and an optional name. One to eight. Omit it to review only the active repository.",
+            "description": "One to eight local repositories, each a path or {path, name}; omit for the active one only",
             "items": {
                 "oneOf": [
                     {"type": "string"},

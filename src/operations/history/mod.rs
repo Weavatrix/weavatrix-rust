@@ -3,6 +3,7 @@ use crate::engine::RepositoryState;
 use crate::operations::{optional_bool, optional_str, optional_u64};
 
 mod fetch;
+mod rev;
 
 use blazingly_json::Value;
 #[cfg(feature = "git")]
@@ -18,8 +19,6 @@ use weavatrix_git::{HistoryOptions, Repository};
 mod analytics;
 #[cfg(feature = "git")]
 mod blob;
-#[cfg(feature = "git")]
-mod churn;
 #[cfg(feature = "git")]
 mod cross_repo;
 #[cfg(feature = "git")]
@@ -45,7 +44,7 @@ pub(in crate::operations) fn read_blob(
 #[cfg(feature = "git")]
 pub fn history(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let repository = Repository::open(state.root()).map_err(|error| error.to_string())?;
-    let start = resolve_revision(
+    let rev::Start { tip, hidden, range } = rev::start(
         &repository,
         optional_str(args, "revision")?.unwrap_or("HEAD"),
     )?;
@@ -70,11 +69,12 @@ pub fn history(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     });
     let first_parent = optional_bool(args, "first_parent")?.unwrap_or(false);
     let (records, scanned, truncated) = if let Some(path) = path.as_deref() {
-        file_history(&repository, start, path, max, since, first_parent)?
+        file_history(&repository, tip, &hidden, path, max, since, first_parent)?
     } else {
         let walked = walk::commits(
             &repository,
-            start,
+            tip,
+            &hidden,
             HistoryOptions {
                 max_commits: max,
                 since,
@@ -93,7 +93,7 @@ pub fn history(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         json!({
             "status": "COMPLETE",
             "git_evidence": {"present": true},
-            "revision": start.to_string(),
+            "revision": tip.to_string(),
             "history_scope": if path.is_some() { "path" } else { "repository" },
             "path": path,
             "months": months,
@@ -105,7 +105,7 @@ pub fn history(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         json!({
             "status": "COMPLETE",
             "git_evidence": {"present": true, "changed_paths": false},
-            "revision": start.to_string(),
+            "revision": tip.to_string(),
             "history_scope": if path.is_some() { "path" } else { "repository" },
             "path": path,
             "months": months,
@@ -118,6 +118,9 @@ pub fn history(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             }
         })
     };
+    if let (Some(range), Some(object)) = (range, report.as_object_mut()) {
+        object.insert("range".to_owned(), range);
+    }
     crate::operations::token_budget::fit(
         &mut report,
         budget,
@@ -140,6 +143,7 @@ fn normalize_history_path(path: &str) -> String {
 fn file_history(
     repository: &Repository,
     start: weavatrix_git::ObjectId,
+    hidden: &std::collections::HashSet<weavatrix_git::ObjectId>,
     path: &str,
     max: usize,
     since: Option<i64>,
@@ -152,6 +156,7 @@ fn file_history(
     let walked = walk::commits(
         repository,
         start,
+        hidden,
         HistoryOptions {
             max_commits: scan_cap,
             since,
@@ -277,6 +282,8 @@ pub(super) fn worktree_changed_files(
 #[cfg(feature = "git")]
 pub(super) use revision::revision_evidence;
 
+pub(in crate::operations) use rev::expand_range_args;
+
 #[cfg(not(feature = "git"))]
 pub(super) fn worktree_changed_files(
     _state: &RepositoryState,
@@ -286,4 +293,4 @@ pub(super) fn worktree_changed_files(
 }
 
 #[cfg(feature = "git")]
-pub(in crate::operations) use revision::{first_parent, resolve_revision};
+pub(in crate::operations) use rev::{base_head, first_parent, resolve_object, resolve_revision};

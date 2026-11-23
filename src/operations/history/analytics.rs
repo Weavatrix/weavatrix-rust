@@ -34,34 +34,64 @@ fn commit_time(record: &HistoryRecord) -> Option<i64> {
         .map(|signature| signature.timestamp)
 }
 
-pub(super) fn analyze(
-    state: &RepositoryState,
-    repository: &Repository,
-    records: &[HistoryRecord],
-    args: &Value,
-) -> Result<Value, String> {
-    let mut frequency = BTreeMap::<String, u64>::new();
-    let mut coupling = BTreeMap::<(String, String), u64>::new();
-    let mut commits = Vec::with_capacity(records.len());
+#[derive(Default)]
+struct Tally {
+    frequency: BTreeMap<String, u64>,
+    coupling: BTreeMap<(String, String), u64>,
+    commits: Vec<Value>,
+    /// Commits whose first parent is beyond a shallow boundary.
+    unknown: usize,
+}
+
+fn tally(repository: &Repository, records: &[HistoryRecord]) -> Result<Tally, String> {
+    let mut tally = Tally::default();
     for record in records {
-        let mut paths = changed_paths(repository, record)?;
+        let Some(mut paths) = changed_paths(repository, record)? else {
+            tally.unknown += 1;
+            tally.commits.push(json!({
+                "id": record.id.to_string(),
+                "time": commit_time(record),
+                "changed_files": null,
+                "parent_missing": true,
+                "summary": record.commit.summary_lossy()
+            }));
+            continue;
+        };
         paths.sort_unstable();
         paths.dedup();
         for path in &paths {
-            *frequency.entry(path.clone()).or_default() += 1;
+            *tally.frequency.entry(path.clone()).or_default() += 1;
         }
         for (offset, left) in paths.iter().take(250).enumerate() {
             for right in paths.iter().take(250).skip(offset + 1) {
-                *coupling.entry((left.clone(), right.clone())).or_default() += 1;
+                *tally
+                    .coupling
+                    .entry((left.clone(), right.clone()))
+                    .or_default() += 1;
             }
         }
-        commits.push(json!({
+        tally.commits.push(json!({
             "id": record.id.to_string(),
             "time": commit_time(record),
             "changed_files": paths.len(),
             "summary": record.commit.summary_lossy()
         }));
     }
+    Ok(tally)
+}
+
+pub(super) fn analyze(
+    state: &RepositoryState,
+    repository: &Repository,
+    records: &[HistoryRecord],
+    args: &Value,
+) -> Result<Value, String> {
+    let Tally {
+        frequency,
+        coupling,
+        commits,
+        unknown,
+    } = tally(repository, records)?;
     let mut hotspots = frequency
         .into_iter()
         .map(|(path, changes)| {
@@ -86,7 +116,7 @@ pub(super) fn analyze(
         .filter(|(_, count)| *count >= minimum)
         .collect::<Vec<_>>();
     pairs.sort_unstable_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
-    Ok(json!({
+    let mut report = json!({
         "status": "COMPLETE",
         "commits_scanned": records.len(),
         "commits": commits,
@@ -115,21 +145,48 @@ pub(super) fn analyze(
             "present": false,
             "reason": "this history contract analyzes changed paths and graph connectivity; it does not request line-addition and line-deletion counts"
         }
-    }))
+    });
+    if unknown > 0
+        && let Some(object) = report.as_object_mut()
+    {
+        object.insert(
+            "shallow_boundary".to_owned(),
+            json!({
+                "commits_without_parent": unknown,
+                "note": "these commits' parents are not in this shallow clone, so their changed files are unknown and left out of hotspots and co-change"
+            }),
+        );
+    }
+    Ok(report)
 }
 
-fn changed_paths(repository: &Repository, record: &HistoryRecord) -> Result<Vec<String>, String> {
+/// The paths a commit changed against its first parent. A root commit adds
+/// every file in its tree, as `git log --name-only` lists them. `None` when
+/// the parent is beyond a shallow boundary: its changes cannot be known.
+fn changed_paths(
+    repository: &Repository,
+    record: &HistoryRecord,
+) -> Result<Option<Vec<String>>, String> {
+    let normalize = |path: &[u8]| String::from_utf8_lossy(path).replace('\\', "/");
     let Some(parent) = record.commit.parents.first().copied() else {
-        return Ok(Vec::new());
+        return repository
+            .tree_manifest(record.commit.tree)
+            .map_err(|error| error.to_string())
+            .map(|entries| Some(entries.iter().map(|entry| normalize(&entry.path)).collect()));
     };
+    if !repository.contains(parent) {
+        return Ok(None);
+    }
     repository
         .diff_commits(parent, record.id)
         .map_err(|error| error.to_string())
         .map(|changes| {
-            changes
-                .into_iter()
-                .map(|change| String::from_utf8_lossy(&change.path).replace('\\', "/"))
-                .collect()
+            Some(
+                changes
+                    .iter()
+                    .map(|change| normalize(&change.path))
+                    .collect(),
+            )
         })
 }
 

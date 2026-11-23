@@ -24,9 +24,13 @@ pub(in crate::operations) fn map_stacktrace(
     let max_frames = usize::try_from(optional_u64(args, "max_frames")?.unwrap_or(50))
         .unwrap_or(50)
         .clamp(1, 500);
-    let parsed = frames::parse(text, max_frames);
+    // Parse every frame (the text is already bounded) so a max_frames cut is
+    // counted rather than silent; only the first max_frames are mapped.
+    let parsed = frames::parse(text, usize::MAX);
+    let total = parsed.len();
     let mapped = parsed
         .iter()
+        .take(max_frames)
         .enumerate()
         .map(|(index, frame)| map_frame(state, index, frame))
         .collect::<Vec<_>>();
@@ -34,15 +38,25 @@ pub(in crate::operations) fn map_stacktrace(
         .iter()
         .filter(|frame| frame["resolved"] == Value::Bool(true))
         .count();
-    Ok(json!({
-        "status": "COMPLETE",
-        "total_frames": mapped.len(),
+    let omitted = total - mapped.len();
+    let mut report = json!({
+        "status": if omitted == 0 { "COMPLETE" } else { "INCOMPLETE" },
+        "total_frames": total,
+        "returned_frames": mapped.len(),
+        "omitted_frames": omitted,
+        "truncated": omitted > 0,
         "resolved_frames": resolved,
         "frames": mapped,
         "precision": "parser_plus_graph",
         "semantic_precision": "BOUNDED_STATIC",
         "model": "stack-trace text parsed and mapped onto the static graph; nothing was executed"
-    }))
+    });
+    if omitted > 0
+        && let Some(object) = report.as_object_mut()
+    {
+        object.insert("limits".to_owned(), json!(["max_frames"]));
+    }
+    Ok(report)
 }
 
 fn map_frame(state: &RepositoryState, index: usize, frame: &ParsedFrame) -> Value {

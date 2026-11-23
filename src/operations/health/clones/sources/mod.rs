@@ -1,11 +1,14 @@
 //! Bounded source fragments for the clone passes weavatrix-clone's own
-//! repository scan cannot make: across repositories, and over the nested
-//! output directories the graph reads.
+//! repository scan cannot make: across repositories, over the nested output
+//! directories the graph reads, and between the runs `partition` plans.
 //!
 //! Multi-repository paths are `{index}{MARK}{relative}` so two trees can both
 //! contain `src/lib.rs` and still be one `CloneDetector` input.
 
+mod partition;
 mod ranges;
+
+pub(super) use partition::{Plan, plan, runs};
 
 use super::depends::Repo;
 use crate::engine::RepositoryState;
@@ -46,16 +49,17 @@ pub(super) fn collect(repos: &[Repo], declarative: bool) -> (Vec<SourceFragment>
     (fragments, files)
 }
 
-/// The graph's files that weavatrix-clone's own scan never reads: those under
-/// a nested `build`, `dist` or `coverage` directory, which its standard skip
-/// list prunes by name. They are compared with every graph file by function
-/// fragment, the pass the multi-repository mode uses, and only pairs that
-/// touch one of them are kept; the rest is the repository detector's work.
-/// Returns the pairs and how many such files were read.
-pub(super) fn nested_output_pass(
+/// The function-fragment pass over every graph file, for what the planned
+/// repository runs cannot report: files under a nested `build`, `dist` or
+/// `coverage` directory (the clone scanner prunes them by name), loose files
+/// no run covers, and pairs whose two sides two different runs read. Only
+/// such pairs are kept; the rest is the repository detector's work.
+/// Returns the pairs, the nested-output files read and the loose files read.
+pub(super) fn fragment_pass(
     state: &RepositoryState,
     detector: CloneDetector,
-) -> Result<Option<(CloneReport, usize)>, String> {
+    plan: &Plan,
+) -> Result<Option<(CloneReport, usize, usize)>, String> {
     let files = state
         .scan_report()
         .files
@@ -63,33 +67,34 @@ pub(super) fn nested_output_pass(
         .filter(|file| allowed(&file.absolute, true))
         .map(|file| (file.relative.replace('\\', "/"), &file.absolute))
         .collect::<Vec<_>>();
-    let hidden = files
+    let nested = files
         .iter()
         .filter(|(relative, _)| crate::analyzer::scan_policy::under_nested_output(relative))
         .map(|(relative, _)| relative.clone())
         .collect::<BTreeSet<_>>();
-    if hidden.is_empty() {
+    if nested.is_empty() && plan.loose.is_empty() && plan.roots.len() < 2 {
         return Ok(None);
     }
+    let hidden = |path: &str| nested.contains(path) || plan.loose.contains(path);
     let mut fragments = Vec::new();
-    let mut read = 0_usize;
+    let (mut nested_read, mut loose_read) = (0_usize, 0_usize);
     for (relative, absolute) in &files {
         let Some(text) = read_source(absolute) else {
             continue;
         };
         let made = fragment_file(relative, &text);
-        read += usize::from(hidden.contains(relative) && !made.is_empty());
+        nested_read += usize::from(nested.contains(relative) && !made.is_empty());
+        loose_read += usize::from(plan.loose.contains(relative) && !made.is_empty());
         fragments.extend(made);
     }
-    let mut report = detector
-        .detect(&fragments)
-        .map_err(|error| error.to_string())?;
-    report
-        .pairs
-        .retain(|pair| hidden.contains(&pair.left.path) || hidden.contains(&pair.right.path));
-    Ok(Some((report, read)))
+    let mut report = detector.detect(&fragments).map_err(super::clone_error)?;
+    report.pairs.retain(|pair| {
+        hidden(&pair.left.path)
+            || hidden(&pair.right.path)
+            || plan.root_of(&pair.left.path) != plan.root_of(&pair.right.path)
+    });
+    Ok(Some((report, nested_read, loose_read)))
 }
-
 /// The graph scanner's selection: ignore files and the shared directory
 /// policy, so a nested `build/` module is read and a gitignored bundle is not.
 fn walk(root: &Path, declarative: bool, paths: &mut Vec<PathBuf>) {
@@ -99,7 +104,7 @@ fn walk(root: &Path, declarative: bool, paths: &mut Vec<PathBuf>) {
         .with_max_entries(Some(MAX_SEEN));
     options.max_file_bytes = MAX_BYTES;
     options.override_rules.push("!/.weavatrix/".to_owned());
-    crate::analyzer::scan_policy::apply(&mut options);
+    crate::analyzer::scan_policy::apply(&mut options, root);
     let Ok(report) = Scanner::new(root).options(options).scan() else {
         return;
     };

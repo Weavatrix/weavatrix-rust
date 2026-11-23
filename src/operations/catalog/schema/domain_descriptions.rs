@@ -8,13 +8,13 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "Repository-relative workflow file or path fragment; omit to list every recognized export"
         })),
-        ("n8n_trace", "cursor") => Some(json!({
+        ("n8n_trace" | "dify_trace" | "diagram_trace" | "web3_trace", "cursor") => Some(json!({
             "type": "string",
-            "description": "Opaque page token from a previous n8n_trace page.next_cursor; format v1:<offset>"
+            "description": "page.next_cursor (v1:<offset>)"
         })),
         ("web3_context" | "web3_impact", "task") => Some(json!({
             "type": "string",
-            "description": "What the caller intends to change or inspect; used only to keep the bounded context on that question"
+            "description": "Caller goal; only focuses the bound"
         })),
         ("dify_inventory", "path") => Some(json!({
             "type": "string",
@@ -26,39 +26,27 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
         })),
         ("agent_change_impact", "before") => Some(json!({
             "type": "string",
-            "description": "Repository-relative catalog snapshot used as the previous contract. A missing file matches no tools: changes stays empty and found is 0"
+            "description": "Repository-relative previous catalog snapshot"
         })),
         ("agent_change_impact", "after") => Some(json!({
             "type": "string",
-            "description": "Repository-relative catalog snapshot used as the current contract. A missing file matches no tools: changes stays empty and found is 0"
-        })),
-        ("dify_trace", "cursor") => Some(json!({
-            "type": "string",
-            "description": "Opaque page token from a previous dify_trace page.next_cursor; format v1:<offset>"
+            "description": "Repository-relative current catalog snapshot"
         })),
         ("diagram_inventory", "path") => Some(json!({
             "type": "string",
             "description": "Repository-relative Mermaid file, Markdown fence, or path fragment"
         })),
-        ("diagram_trace", "cursor") => Some(json!({
-            "type": "string",
-            "description": "Opaque page token from a previous diagram_trace page.next_cursor; format v1:<offset>"
-        })),
         ("web3_inventory", "path") => Some(json!({
             "type": "string",
             "description": "Repository-relative ABI, artifact, or consumer path fragment"
         })),
-        ("web3_trace", "cursor") => Some(json!({
-            "type": "string",
-            "description": "Opaque page token from a previous web3_trace page.next_cursor; format v1:<offset>"
-        })),
         ("web3_impact", "baseline") => Some(json!({
             "type": "string",
-            "description": "Repository-relative previous ABI or artifact path. A missing file returns kind missing_input, not an empty ABI and not MEMBER_REMOVED"
+            "description": "Repository-relative previous ABI or artifact"
         })),
         ("web3_impact", "candidate") => Some(json!({
             "type": "string",
-            "description": "Repository-relative new ABI or artifact path. A missing file returns kind missing_input. provider is an alias of this field"
+            "description": "Repository-relative new ABI or artifact; provider is an alias"
         })),
         ("web3_impact", "provider") => Some(json!({
             "type": "string",

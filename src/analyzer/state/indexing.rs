@@ -48,9 +48,11 @@ impl AnalysisState {
             diagnostics,
             mounts: _,
             reexports,
+            variants,
         } = *facts;
         self.diagnostics.extend(diagnostics);
         let local_symbols = self.add_symbols(&relative, &file_id, &language, extractor, symbols)?;
+        self.add_variants(&relative, &language, variants, &local_symbols);
         self.add_imports(&relative, &file_id, &language, extractor, imports);
         for reexport in reexports {
             self.pending_reexports.push(PendingImport {

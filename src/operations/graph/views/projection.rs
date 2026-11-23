@@ -55,6 +55,7 @@ pub(super) fn project(
 }
 
 fn file_paths(state: &RepositoryState, include_non_product: bool) -> BTreeMap<String, NodeIndex> {
+    let scope = (!include_non_product).then(|| super::ProductScope::new(state));
     state
         .graph()
         .nodes()
@@ -64,7 +65,10 @@ fn file_paths(state: &RepositoryState, include_non_product: bool) -> BTreeMap<St
             if node.kind != NodeKind::File {
                 return None;
             }
-            if !include_non_product && crate::operations::health::is_non_product(&node.label) {
+            if scope
+                .as_ref()
+                .is_some_and(|scope| scope.excludes_path(&node.label))
+            {
                 return None;
             }
             Some((

@@ -1,8 +1,9 @@
 # Tool routing
 
-Every answer carries `repository_context` (root, scan revision, Git HEAD,
-graph age). Pass `expected_repository` when the conversation switches
-repositories: the call fails instead of answering about the wrong root.
+Every answer carries `repository_context` (root and a 12-digit Git HEAD;
+`graph_stats` adds the full HEAD, graph age and its scan revision). Pass
+`expected_repository` when the conversation switches repositories: the call
+fails instead of answering about the wrong root.
 
 ## Graph and source
 

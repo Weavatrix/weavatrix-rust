@@ -12,9 +12,9 @@ then use repository-native tests or benchmarks for behavioral proof.
 ## Start
 
 1. Call `graph_stats` to confirm the active repository and graph revision.
-   Every answer also carries `repository_context`; when the conversation
-   names a repository, pass `expected_repository` so a stale retarget fails
-   loudly instead of answering about the wrong root.
+   Every answer also carries `repository_context` (root and short HEAD);
+   when the conversation names a repository, pass `expected_repository` so a
+   stale retarget fails loudly instead of answering about the wrong root.
 2. Use `module_map` (optionally `depth`) for orientation or `search_code`
    for a known literal. `search_code` reuses a resident content index after
    the first search in the process. A `glob` still scans files.
