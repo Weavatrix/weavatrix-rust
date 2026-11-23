@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use weavatrix_graph::NodeKind;
 
 pub fn module_map(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    let top = usize::try_from(optional_u64(args, "top_n")?.unwrap_or(25))
-        .map_err(|_| "top_n is too large")?;
+    let top = crate::operations::top_n(args, 25)?;
     let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(1))
         .map_err(|_| "depth is too large")?;
     if !(1..=8).contains(&depth) {

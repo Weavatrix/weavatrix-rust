@@ -49,7 +49,7 @@ fn connectivity(state: &RepositoryState, args: &Value) -> Result<Value, String> 
     if let Some(id) = selected_community(args)? {
         return one_component(state, components, id, args);
     }
-    let top = usize::try_from(arg_u64(args, "top_n").unwrap_or(20)).unwrap_or(20);
+    let top = crate::operations::top_n(args, 20)?;
     Ok(json!({
         "view": "connectivity",
         "algorithm": "weak-coupling-components",
@@ -98,7 +98,7 @@ fn subsystems(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     if let Some(id) = selected_community(args)? {
         return one_cluster(state, &projection, id, args, declaration.as_ref());
     }
-    let top = usize::try_from(arg_u64(args, "top_n").unwrap_or(20)).unwrap_or(20);
+    let top = crate::operations::top_n(args, 20)?;
     let shown = projection
         .clusters
         .iter()

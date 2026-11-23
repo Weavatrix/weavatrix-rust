@@ -27,9 +27,10 @@ pub(super) fn classify<'g>(
     baseline: &'g Graph,
     target: &'g Graph,
     unchanged: &BTreeSet<String>,
+    scope: Option<&super::Scope>,
 ) -> NodeDelta<'g> {
-    let base_nodes = node_map(baseline);
-    let target_nodes = node_map(target);
+    let base_nodes = node_map(baseline, scope);
+    let target_nodes = node_map(target, scope);
     let mut delta = NodeDelta {
         added: Vec::new(),
         removed: Vec::new(),
@@ -121,10 +122,11 @@ fn moved_row(before: &Node, after: &Node) -> Value {
     })
 }
 
-fn node_map(graph: &Graph) -> BTreeMap<&str, &Node> {
+fn node_map<'g>(graph: &'g Graph, scope: Option<&super::Scope>) -> BTreeMap<&'g str, &'g Node> {
     graph
         .nodes()
         .iter()
+        .filter(|node| super::scope::keeps_node(scope, node))
         .map(|node| (node.id.as_str(), node))
         .collect()
 }

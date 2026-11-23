@@ -12,11 +12,7 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "page.next_cursor (v1:<offset>)"
         })),
-        (
-            "n8n_context" | "dify_context" | "agent_context" | "diagram_context" | "web3_context"
-            | "web3_impact",
-            "task",
-        ) => Some(json!({
+        ("web3_context" | "web3_impact", "task") => Some(json!({
             "type": "string",
             "description": "Caller goal; only focuses the bound"
         })),
@@ -56,7 +52,12 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "Alias for candidate when comparing a new contract interface"
         })),
-        ("query_graph" | "context_bundle", "intent") => Some(json!({
+        ("query_graph", "intent") => Some(json!({
+            "type": "string",
+            "enum": ["callers", "callees", "imports"],
+            "description": "Walk direction when flow_direction is omitted: callers walks incoming edges, callees and imports walk outgoing edges. It overrides the intent a question implies and is echoed as intent"
+        })),
+        ("context_bundle", "intent") => Some(json!({
             "type": "string",
             "enum": ["callers", "callees", "imports", "types", "why"],
             "description": "Walk and context quota bias. Question text can also set this; exact seeds stay exact"

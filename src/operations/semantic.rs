@@ -1,6 +1,8 @@
 use crate::engine::RepositoryState;
 #[cfg(feature = "semantic")]
-use crate::operations::{arg_bool, arg_str, arg_u64};
+use crate::operations::args::arg_bool;
+#[cfg(feature = "semantic")]
+use crate::operations::{optional_str, optional_u64};
 use blazingly_json::Value;
 #[cfg(feature = "semantic")]
 use blazingly_json::json;
@@ -21,10 +23,24 @@ pub fn semantic_link(state: &RepositoryState, args: &Value) -> Result<Value, Str
     }
     let supplied = args.get("vectors").and_then(Value::as_array);
     let has_vectors = supplied.is_some_and(|rows| !rows.is_empty());
+    let threshold = min_similarity(args)?;
     if let Some(query) = query.as_deref()
         && !has_vectors
     {
-        return super::semantic_query::by_phrase(state, query, args);
+        // Only caller-supplied vectors have a model to name and a link
+        // direction to select; a phrase ranking would ignore both.
+        for key in ["model", "selection"] {
+            if args.get(key).is_some() {
+                return Err(format!(
+                    "{key} applies only with a non-empty vectors array; a query is ranked with weavatrix-token-hash-v1"
+                ));
+            }
+        }
+        let mut report = super::semantic_query::by_phrase(state, query, args, threshold)?;
+        if let (Some(floor), Some(object)) = (threshold, report.as_object_mut()) {
+            object.insert("min_similarity".to_owned(), json!(floor));
+        }
+        return Ok(report);
     }
     if !has_vectors {
         return Err(
@@ -33,9 +49,23 @@ pub fn semantic_link(state: &RepositoryState, args: &Value) -> Result<Value, Str
         );
     }
     let vectors = vectors(args)?;
-    let config = link_config(args, SelectionMode::Union);
+    let config = link_config(args, SelectionMode::Union)?;
     let report = link(state, &vectors, config, None)?;
     Ok(report_json(&report))
+}
+
+/// `min_similarity` as a fraction: 0..1 as given, above 1 through 100 as a
+/// percentage. Anything else is an error rather than a filter that passes all.
+#[cfg(feature = "semantic")]
+fn min_similarity(args: &Value) -> Result<Option<f64>, String> {
+    let Some(value) = args.get("min_similarity") else {
+        return Ok(None);
+    };
+    let number = value
+        .as_f64()
+        .filter(|number| number.is_finite() && (0.0..=100.0).contains(number))
+        .ok_or_else(|| "min_similarity must be a number from 0 to 100".to_owned())?;
+    Ok(Some(if number > 1.0 { number / 100.0 } else { number }))
 }
 
 #[cfg(feature = "semantic")]
@@ -66,7 +96,7 @@ pub fn seo_links(state: &RepositoryState, args: &Value) -> Result<Value, String>
     let policy = SeoLinkPolicy::new(pages)
         .map_err(|error| error.to_string())?
         .with_cross_language(arg_bool(args, "allow_cross_language").unwrap_or(false));
-    let config = link_config(args, SelectionMode::Directed);
+    let config = link_config(args, SelectionMode::Directed)?;
     let report = link(state, &vectors, config, Some(&policy))?;
     Ok(json!({
         "recommendations": report.edges(),
@@ -106,21 +136,29 @@ fn vectors(args: &Value) -> Result<Vec<SemanticVector>, String> {
 }
 
 #[cfg(feature = "semantic")]
-fn link_config(args: &Value, default_selection: SelectionMode) -> LinkConfig {
-    let selection = match arg_str(args, "selection").ok() {
+fn link_config(args: &Value, default_selection: SelectionMode) -> Result<LinkConfig, String> {
+    let selection = match optional_str(args, "selection")? {
         Some("mutual") => SelectionMode::Mutual,
         Some("directed") => SelectionMode::Directed,
         Some("union") => SelectionMode::Union,
-        _ => default_selection,
+        None => default_selection,
+        Some(other) => {
+            return Err(format!(
+                "selection must be union, mutual, or directed, not {other:?}"
+            ));
+        }
     };
-    LinkConfig::new(
-        arg_str(args, "model").unwrap_or("caller-supplied"),
-        args.get("min_similarity")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.78),
-        usize::try_from(arg_u64(args, "top_k").unwrap_or(8)).unwrap_or(8),
+    let top_k = match optional_u64(args, "top_k")? {
+        None => 8,
+        Some(0) => return Err("top_k must be at least 1".to_owned()),
+        Some(value) => usize::try_from(value).unwrap_or(usize::MAX),
+    };
+    Ok(LinkConfig::new(
+        optional_str(args, "model")?.unwrap_or("caller-supplied"),
+        min_similarity(args)?.unwrap_or(0.78),
+        top_k,
     )
-    .with_selection(selection)
+    .with_selection(selection))
 }
 
 #[cfg(feature = "semantic")]

@@ -34,7 +34,7 @@ pub(super) fn render_search_match(
             })
         })
         .collect::<Vec<_>>();
-    json!({
+    let mut rendered = json!({
         "path": item.path,
         "line": item.line_number,
         "end_line": item.end_line_number,
@@ -42,5 +42,18 @@ pub(super) fn render_search_match(
         "text_truncated": start > 0 || end < original_len,
         "encoding": item.encoding,
         "spans": spans,
-    })
+    });
+    // Context lines exist only when the caller asked for `before` or `after`.
+    if let Some(object) = rendered.as_object_mut() {
+        for (key, lines) in [("before", item.before), ("after", item.after)] {
+            if !lines.is_empty() {
+                let lines = lines
+                    .into_iter()
+                    .map(|line| json!({"line": line.line_number, "text": line.text}))
+                    .collect::<Vec<_>>();
+                object.insert(key.to_owned(), json!(lines));
+            }
+        }
+    }
+    rendered
 }

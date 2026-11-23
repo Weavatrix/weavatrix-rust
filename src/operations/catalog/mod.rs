@@ -12,7 +12,9 @@ mod validation;
 pub use envelope::server_instructions;
 pub(crate) use envelope::{attach as attach_repository_context, repository_context};
 pub use profile::ToolProfile;
-pub(crate) use validation::{reject_unknown_arguments, require_valid_output_format};
+pub(crate) use validation::{
+    reject_undeclared_arguments, reject_unknown_arguments, require_valid_output_format,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +40,18 @@ pub fn catalog_for_profile(profile: ToolProfile) -> Vec<ToolDefinition> {
         .into_iter()
         .filter(|tool| profile.allows(tool.name))
         .collect()
+}
+
+/// The tool-specific arguments `tool` declares, required ones included, or
+/// `None` for a name the catalog does not define.
+fn declared_arguments(tool: &str) -> Option<Vec<&'static str>> {
+    let spec = definitions::SPECS
+        .iter()
+        .chain(domain_specs::DOMAIN_SPECS.iter())
+        .find(|spec| spec.name == tool)?;
+    let mut keys = schema::optional_fields(tool).to_vec();
+    keys.extend_from_slice(spec.required);
+    Some(keys)
 }
 
 #[allow(clippy::needless_bool)]
@@ -85,7 +99,7 @@ fn tool(
     }
     let mut input_schema = json!({
         "type": "object",
-        "additionalProperties": true,
+        "additionalProperties": false,
         "properties": properties
     });
     // An absent `required` is the empty list; tools/list repeats it per tool.

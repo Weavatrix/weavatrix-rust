@@ -31,12 +31,7 @@ fn allowed_tools_stay_declared_and_are_not_a_grant() {
         .and_then(|item| item["id"].as_str())
         .expect("lookup skill")
         .to_owned();
-    let context = tools::call(
-        &mut engine,
-        "agent_context",
-        json!({"label": skill_id, "task": "inspect"}),
-    )
-    .unwrap();
+    let context = tools::call(&mut engine, "agent_context", json!({"label": skill_id})).unwrap();
     let text = dump(&context);
     assert!(
         text.contains("declared_allowed_tools:Read") || text.contains("Read"),

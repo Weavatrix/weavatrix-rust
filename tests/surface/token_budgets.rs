@@ -201,13 +201,19 @@ fn an_operation_that_cannot_apply_the_budget_answers_and_says_so() {
     // The answer is never withheld over an argument the operation cannot use;
     // a caller that set a budget to protect its context window learns from the
     // same block it reads everywhere else that nothing was trimmed.
-    for tool in ["inspect_symbol", "get_dependents", "graph_stats"] {
-        let report = tools::call(
-            &mut engine,
-            tool,
-            json!({"label": "value1", "file": "src/big.js", "token_budget": 800}),
-        )
-        .unwrap_or_else(|error| panic!("{tool} withheld its answer over a budget: {error}"));
+    for (tool, args) in [
+        (
+            "inspect_symbol",
+            json!({"label": "value1", "token_budget": 800}),
+        ),
+        (
+            "get_dependents",
+            json!({"label": "value1", "token_budget": 800}),
+        ),
+        ("graph_stats", json!({"token_budget": 800})),
+    ] {
+        let report = tools::call(&mut engine, tool, args)
+            .unwrap_or_else(|error| panic!("{tool} withheld its answer over a budget: {error}"));
 
         assert_eq!(
             report["token_budget"]["applied"], false,

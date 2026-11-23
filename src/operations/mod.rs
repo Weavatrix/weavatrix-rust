@@ -37,7 +37,8 @@ use catalog::{attach_repository_context, repository_context};
 pub(crate) use catalog::{reject_unknown_arguments, require_valid_output_format};
 
 pub(crate) use args::{
-    arg_bool, arg_str, arg_u64, optional_bool, optional_str, optional_u64, require_graph_precision,
+    arg_str, arg_u64, optional_bool, optional_str, optional_u64, repository_path,
+    require_graph_precision, top_n,
 };
 pub(crate) use occurrence::ambiguous_label;
 pub(crate) use visibility::{node_is_visible, node_path};
@@ -56,6 +57,7 @@ use std::path::{Path, PathBuf};
 pub fn call(weavatrix: &mut Weavatrix, name: &str, arguments: Value) -> Result<Value, String> {
     weavatrix.prepare();
     require_valid_output_format(&arguments)?;
+    catalog::reject_undeclared_arguments(name, &arguments)?;
     expect_repository(weavatrix, &arguments)?;
     if let Some(root) = scoped_repository(weavatrix, name, &arguments)? {
         let _envelope = token_budget::Envelope::hold(&arguments, || {
@@ -212,7 +214,7 @@ fn dispatch(weavatrix: &mut Weavatrix, name: &str, arguments: &Value) -> Result<
         "get_node" => graph::get_node(state, arguments),
         "get_neighbors" => graph::neighbors(state, arguments),
         "query_graph" => graph::query(state, arguments),
-        "god_nodes" => Ok(graph::hubs(state, arguments)),
+        "god_nodes" => graph::hubs(state, arguments),
         "shortest_path" => graph::path(state, arguments),
         "get_dependents" => graph::dependents(state, arguments),
         "change_impact" => workflow::change_impact(state, arguments),

@@ -54,6 +54,11 @@ fn root_file_membership_and_composite_caps_are_visible() {
         }))
         .unwrap(),
     );
+    // ci_protection binds paths that exist; the hundred extra root files are
+    // real so the caps, not a missing-file error, are what this measures.
+    for index in 0..100 {
+        fixture.write(&format!("unknown_{index}.rs"), "");
+    }
     let mut engine = Weavatrix::open(&fixture.root).unwrap();
     let files = std::iter::once("Cargo.toml".to_owned())
         .chain((0..100).map(|index| format!("unknown_{index}.rs")))

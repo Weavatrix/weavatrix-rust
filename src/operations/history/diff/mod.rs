@@ -9,6 +9,9 @@ use weavatrix_graph::{Edge, Graph, Node};
 
 mod edges;
 mod nodes;
+mod scope;
+
+use scope::Scope;
 
 pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let repository = Repository::open(state.root()).map_err(|error| error.to_string())?;
@@ -36,18 +39,21 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
         }
     };
 
+    // `path` keeps the nodes whose file is under it and the edges that touch one.
+    let scope;
     let mut report = if let Some(head_ref) = head_ref.as_deref() {
         let head = super::resolve_revision(&repository, head_ref)?;
         let target = revision_graph(&analyzer, &repository, state, head)?;
         let base_text = base.to_string();
         let head_text = head.to_string();
+        scope = Scope::parse(args, state.root(), [&baseline, &target])?;
         compare(
             (&baseline, &target),
             &base_text,
             &head_text,
             "immutable_git_revision",
             &BTreeSet::new(),
-            (max, detailed),
+            (max, detailed, scope.as_ref()),
         )
     } else {
         let base_text = base.to_string();
@@ -58,15 +64,19 @@ pub(super) fn graph_diff(state: &RepositoryState, args: &Value) -> Result<Value,
             base,
             &baseline,
         )?;
+        scope = Scope::parse(args, state.root(), [&baseline, state.graph()])?;
         compare(
             (&baseline, state.graph()),
             &base_text,
             "WORKTREE",
             "analyzed_worktree",
             &unchanged,
-            (max, detailed),
+            (max, detailed, scope.as_ref()),
         )
     };
+    if let (Some(scope), Some(object)) = (&scope, report.as_object_mut()) {
+        object.insert("path".to_owned(), json!(scope.as_str()));
+    }
     crate::operations::token_budget::fit(
         &mut report,
         budget,
@@ -104,10 +114,10 @@ fn compare(
     head: &str,
     target_kind: &str,
     unchanged: &BTreeSet<String>,
-    (max, detailed): (usize, bool),
+    (max, detailed, scope): (usize, bool, Option<&Scope>),
 ) -> Value {
-    let nodes = nodes::classify(baseline, target, unchanged);
-    let edge_delta = edges::classify(baseline, target, &nodes.renamed);
+    let nodes = nodes::classify(baseline, target, unchanged, scope);
+    let edge_delta = edges::classify((baseline, target), &nodes.renamed, scope);
     let (added_edges, removed_edges) = (edge_delta.added, edge_delta.removed);
     let edges = if detailed {
         json!({
@@ -209,7 +219,7 @@ fn file_pairs(
 }
 
 /// The file a node's evidence comes from, in whichever revision still has it.
-fn owning_file(baseline: &Graph, target: &Graph, id: &str) -> String {
+pub(super) fn owning_file(baseline: &Graph, target: &Graph, id: &str) -> String {
     for graph in [target, baseline] {
         if let Some(node) = graph.node(id) {
             if let Some(path) = crate::operations::node_path(node) {

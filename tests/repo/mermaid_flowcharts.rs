@@ -104,7 +104,7 @@ fn diagram_does_not_clear_dead_code_or_invent_bindings() {
     let context = tools::call(
         &mut engine,
         "diagram_context",
-        json!({"label": orders.as_str(), "task": "change createOrder"}),
+        json!({"label": orders.as_str()}),
     )
     .unwrap();
     let context_text = dump(&context);

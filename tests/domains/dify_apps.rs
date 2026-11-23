@@ -64,7 +64,7 @@ fn inventory_trace_and_context_keep_marker_consumers() {
     let context = tools::call(
         &mut engine,
         "dify_context",
-        json!({"label": llm_id.as_str(), "task": "change start_node.query"}),
+        json!({"label": llm_id.as_str()}),
     )
     .unwrap();
     let text = dump(&context);

@@ -1,5 +1,5 @@
 use crate::engine::RepositoryState;
-use crate::operations::arg_str;
+use crate::operations::{arg_str, optional_str};
 use blazingly_json::Value;
 use weavatrix_graph::{Direction, Node, NodeIndex};
 
@@ -230,4 +230,57 @@ fn ident_contains(haystack: &str, needle: &str) -> bool {
             && haystack
                 .split(|ch: char| !ch.is_ascii_alphanumeric())
                 .any(|part| part == needle || split_ident(part).iter().any(|piece| piece == needle))
+}
+
+/// The walk the caller chose: an explicit intent outranks the one a question
+/// implies, and an explicit `flow_direction` outranks both.
+pub(super) struct WalkChoice<'a> {
+    pub intent: Option<&'a str>,
+    pub direction: Direction,
+    pub traversal: Option<&'a str>,
+    pub dfs: bool,
+}
+
+pub(super) fn walk_choice<'a>(
+    args: &'a Value,
+    resolved: &SeedResolution,
+) -> Result<WalkChoice<'a>, String> {
+    let intent = match optional_str(args, "intent")? {
+        Some(intent) => Some((intent, intent_direction(intent)?)),
+        None => resolved.intent.zip(resolved.direction),
+    };
+    let direction = match optional_str(args, "flow_direction")? {
+        Some("forward") => Direction::Outgoing,
+        Some("backward") => Direction::Incoming,
+        Some("both") => Direction::Both,
+        Some(other) => {
+            return Err(format!(
+                "flow_direction must be forward, backward, or both, not {other:?}"
+            ));
+        }
+        None => intent.map_or(Direction::Both, |(_, direction)| direction),
+    };
+    let traversal = optional_str(args, "mode")?;
+    let dfs = match traversal {
+        None | Some("bfs") => false,
+        Some("dfs") => true,
+        Some(other) => return Err(format!("mode must be bfs or dfs, not {other:?}")),
+    };
+    Ok(WalkChoice {
+        intent: intent.map(|(name, _)| name),
+        direction,
+        traversal,
+        dfs,
+    })
+}
+
+/// The walk direction an explicit `intent` selects.
+fn intent_direction(intent: &str) -> Result<Direction, String> {
+    match intent {
+        "callers" => Ok(Direction::Incoming),
+        "callees" | "imports" => Ok(Direction::Outgoing),
+        other => Err(format!(
+            "intent must be callers, callees, or imports for query_graph, not {other:?}"
+        )),
+    }
 }

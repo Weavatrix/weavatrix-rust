@@ -9,15 +9,27 @@ mod policy_selectors;
 mod policy_templates;
 mod rules;
 pub(in crate::operations) mod source_metrics;
+mod verdict;
 
 use crate::engine::RepositoryState;
-use crate::operations::arg_str;
+use crate::operations::{arg_str, optional_str};
 use blazingly_json::{Value, json};
-use std::collections::BTreeSet;
+pub use verdict::verify;
 
 pub fn contract(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    if arg_str(args, "action").ok() == Some("approve") {
-        return Err("read-only MCP never writes architecture contracts".to_owned());
+    match optional_str(args, "action")? {
+        None | Some("preview") => {}
+        Some("approve") => {
+            return Err("read-only MCP never writes architecture contracts".to_owned());
+        }
+        Some(other) => return Err(format!("action must be preview, not {other:?}")),
+    }
+    if let Some(candidate) = args.get("candidate_contract") {
+        if arg_str(args, "action").ok() != Some("preview") {
+            return Err("candidate_contract is read only with action preview".to_owned());
+        }
+        let report = verdict::preview_candidate(state, candidate)?;
+        return Ok(observed::attach(state, report));
     }
     let report = match contract::load_optional(state)? {
         Some(value) => json!({
@@ -65,75 +77,25 @@ pub fn prepare(state: &RepositoryState, args: &Value) -> Result<Value, String> {
             "write": "NONE"
         }));
     };
+    // A backslash, `./`, or absolute spelling of a repository file names the
+    // same component; a path outside the repository is an error, not null.
     let selected = files
         .iter()
-        .filter_map(Value::as_str)
         .map(|file| {
-            json!({
+            let raw = file
+                .as_str()
+                .ok_or_else(|| "files must contain only strings".to_owned())?;
+            let file = crate::operations::repository_path(state.root(), "file", raw)?;
+            Ok(json!({
                 "file": file,
-                "component": contract::component_for(&value, file),
-                "rules": contract::rules_for_file(&value, file)
-            })
+                "component": contract::component_for(&value, &file),
+                "rules": contract::rules_for_file(&value, &file)
+            }))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, String>>()?;
     Ok(json!({
         "intent": args.get("intent"),
         "files": selected,
-        "contract": ".weavatrix/architecture.json"
-    }))
-}
-
-pub fn verify(state: &RepositoryState) -> Result<Value, String> {
-    let Some(value) = contract::load_optional(state)? else {
-        return Ok(json!({
-            "state": "NOT_CONFIGURED",
-            "enforceable": false,
-            "new": [],
-            "existing": [],
-            "excepted": [],
-            "fixed": [],
-            "starter": contract::starter(state),
-            "remediation": contract::remediation(),
-            "write": "NONE"
-        }));
-    };
-    rules::validate(&value)?;
-    budgets::validate(&value)?;
-    let baseline = value
-        .pointer("/ratchet/baseline/fingerprints")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let accepted = accepted_exceptions(&value);
-    let violations = all_violations(state, &value)?;
-    let present = violations
-        .iter()
-        .filter_map(|item| item["fingerprint"].as_str().map(str::to_owned))
-        .collect::<BTreeSet<_>>();
-    let (excepted, active): (Vec<_>, Vec<_>) = violations
-        .into_iter()
-        .partition(|item| accepted.contains(item["fingerprint"].as_str().unwrap_or_default()));
-    let (existing, new): (Vec<_>, Vec<_>) = active
-        .into_iter()
-        .partition(|item| baseline.contains(item["fingerprint"].as_str().unwrap_or_default()));
-    // A warn-severity rule reports without blocking; only error rules gate.
-    let (warnings, new): (Vec<_>, Vec<_>) = new
-        .into_iter()
-        .partition(|item| item["rule"]["severity"] == "warn");
-    let fixed = baseline
-        .iter()
-        .filter(|fingerprint| !present.contains(**fingerprint))
-        .collect::<Vec<_>>();
-    Ok(json!({
-        "state": if new.is_empty() {"PASS"} else {"BLOCKED"},
-        "enforceable": true,
-        "new": new,
-        "existing": existing,
-        "excepted": excepted,
-        "warnings": warnings,
-        "fixed": fixed,
         "contract": ".weavatrix/architecture.json"
     }))
 }
@@ -243,19 +205,6 @@ pub fn propose_exception(state: &RepositoryState, args: &Value) -> Result<Value,
         },
         "write": "NONE"
     }))
-}
-
-fn accepted_exceptions(value: &Value) -> BTreeSet<String> {
-    value
-        .get("exceptions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|exception| {
-            exception.get("expires").is_none() || exception["active"] == Value::Bool(true)
-        })
-        .filter_map(|exception| exception.get("fingerprint")?.as_str().map(str::to_owned))
-        .collect()
 }
 
 fn all_violations(state: &RepositoryState, value: &Value) -> Result<Vec<Value>, String> {

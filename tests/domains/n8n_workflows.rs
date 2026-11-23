@@ -49,12 +49,8 @@ fn inventory_trace_and_context_work_on_one_export_catalog() {
         "{steps}"
     );
     assert!(!steps.to_ascii_lowercase().contains("infinite"));
-    let context = tools::call(
-        &mut engine,
-        "n8n_context",
-        json!({"label": "Send Invoice", "task": "change email recipient"}),
-    )
-    .unwrap();
+    let context =
+        tools::call(&mut engine, "n8n_context", json!({"label": "Send Invoice"})).unwrap();
     let text = dump(&context);
     assert!(
         text.contains("email") || text.contains("Load Customer"),

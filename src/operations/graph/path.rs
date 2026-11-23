@@ -5,6 +5,7 @@ use crate::operations::{ambiguous_label, arg_str, arg_u64, optional_bool, option
 use blazingly_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{Direction, EdgeIndex, NodeIndex};
+type Relations = Option<BTreeSet<String>>;
 
 pub fn path(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let source = match endpoint(state, "source", arg_str(args, "source")?)? {
@@ -20,7 +21,7 @@ pub fn path(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     if max_edges == 0 {
         return Err("max_edges must be at least 1".to_owned());
     }
-    let relations = path_relations(args)?;
+    let relations = path_relations(state, args)?;
     let direction = path_direction(args)?;
     let search = bounded_path(
         state,
@@ -74,8 +75,8 @@ fn endpoint(state: &RepositoryState, role: &str, label: &str) -> Result<End, Str
     }
 }
 
-fn path_relations(args: &Value) -> Result<Option<BTreeSet<String>>, String> {
-    let explicit = relation_filter(args)?;
+fn path_relations(state: &RepositoryState, args: &Value) -> Result<Relations, String> {
+    let explicit = relation_filter(state, args)?;
     let Some(kind) = optional_str(args, "path_kind")? else {
         return Ok(explicit);
     };

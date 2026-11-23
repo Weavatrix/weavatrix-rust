@@ -34,20 +34,21 @@ type Loose<'g> = (
 );
 
 pub(super) fn classify<'g>(
-    baseline: &'g Graph,
-    target: &'g Graph,
+    (baseline, target): (&'g Graph, &'g Graph),
     renamed: &BTreeMap<&'g str, &'g str>,
+    scope: Option<&super::Scope>,
 ) -> EdgeDelta<'g> {
+    let kept = |edge: &&Edge| super::scope::keeps_edge(scope, (baseline, target), edge);
     let rename = |id: &'g str| renamed.get(id).copied().unwrap_or(id);
     let mut exact = BTreeMap::<Exact<'g>, Vec<&'g Edge>>::new();
-    for edge in target.edges() {
+    for edge in target.edges().iter().filter(kept) {
         exact
             .entry(exact_key(edge, edge.source.as_str(), edge.target.as_str()))
             .or_default()
             .push(edge);
     }
     let mut base_rest = Vec::new();
-    for edge in baseline.edges() {
+    for edge in baseline.edges().iter().filter(kept) {
         let key = exact_key(
             edge,
             rename(edge.source.as_str()),

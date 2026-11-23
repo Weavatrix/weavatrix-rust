@@ -10,9 +10,11 @@ const MAX_TARGETS: usize = 16;
 const MAX_DEPENDENCIES: usize = 32;
 const MAX_MODULES: usize = 24;
 pub(super) fn report(args: &Value, model: &BuildModel) -> Result<Value, String> {
-    let max_members = usize::try_from(optional_u64(args, "max_members")?.unwrap_or(500))
-        .unwrap_or(500)
-        .clamp(1, 2_000);
+    let max_members = match optional_u64(args, "max_members")? {
+        None => 500,
+        Some(value @ 1..=2_000) => usize::try_from(value).unwrap_or(2_000),
+        Some(_) => return Err("max_members must be between 1 and 2000".to_owned()),
+    };
     let page = args.get("max_members").is_some();
     let target_limit = if page { 4 } else { MAX_TARGETS };
     let dependency_limit = if page { 8 } else { MAX_DEPENDENCIES };

@@ -113,14 +113,6 @@ fn validate_options(args: &Value) -> Result<(Option<&str>, u8), String> {
     {
         return Err("debt must be new, existing, or all".to_owned());
     }
-    if let Some(changed) = args.get("changed_files") {
-        let changed = changed
-            .as_array()
-            .ok_or_else(|| "changed_files must be an array of strings".to_owned())?;
-        if changed.iter().any(|path| path.as_str().is_none()) {
-            return Err("changed_files must contain only strings".to_owned());
-        }
-    }
     Ok((category, min_severity))
 }
 
