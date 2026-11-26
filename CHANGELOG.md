@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.17.18 - 2026-11-26
+
 - select_tests follows reverse dependencies to depth 6 by default (was 3).
   Now that a barrel import reaches only the modules that provide its names,
   a suite that calls a deep module through a crate or package root sits
