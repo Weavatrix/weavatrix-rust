@@ -198,7 +198,7 @@ fn rust_module_dirs(source: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether Cargo discovers this file as the root of its own target.
-fn cargo_target_root(source: &Path) -> bool {
+pub(super) fn cargo_target_root(source: &Path) -> bool {
     let Some(parent) = source.parent() else {
         return false;
     };

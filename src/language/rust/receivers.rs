@@ -52,6 +52,12 @@ impl Locals {
         }
     }
 
+    /// Whether a pattern in scope binds this name. A local shadows every item
+    /// of the same name, so `set.insert(key)` passes the local `key`.
+    pub(super) fn binds(&self, name: &str) -> bool {
+        self.lookup(name).is_some()
+    }
+
     /// The innermost binding of a name, if a pattern bound it.
     fn lookup(&self, name: &str) -> Option<&Option<String>> {
         self.frames.iter().rev().find_map(|frame| frame.get(name))

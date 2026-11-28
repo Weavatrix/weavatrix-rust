@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Rust imports follow the module tree rustc builds. `use super::cycles`
+  reaches the file a `#[path = "graph/cycles.rs"] mod cycles;` loads, a
+  `mod roots;` inside a `#[path]`-loaded file resolves beside that file (rustc
+  treats it as a `mod.rs`), and `#[path]` inside an inline module starts from
+  that module's directory. A `crate`, `self` or `super` path that matches no
+  file is an `import.unresolved` diagnostic instead of a `package:rust:super`
+  node. A local passed to a method (`set.insert(key)`) no longer references
+  a same-named item, so find_dead_code and get_neighbors stop reporting
+  `#[path]` children as unreachable and locals as uses of imported functions.
 - select_tests follows reverse dependencies to depth 6 by default (was 3).
   Now that a barrel import reaches only the modules that provide its names,
   a suite that calls a deep module through a crate or package root sits

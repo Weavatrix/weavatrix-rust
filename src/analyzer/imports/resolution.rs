@@ -1,13 +1,12 @@
-use super::PendingImport;
 use super::candidates::{expand, typescript_runtime_fallbacks};
 use super::configuration::ScriptResolver;
-use super::languages::{candidate_paths, cargo_package_name, extensions, normalize_crate};
-use super::native::{GoModules, described, go_modules, module_directory};
+use super::languages::{candidate_paths, extensions};
+use super::native::{GoModules, RustTree, described, go_modules, module_directory, rust_roots};
 use super::paths::{clean_specifier, has_extension};
+use super::{ImportSources, PendingImport};
 use crate::language::Language;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
-use std::path::Path;
 use weavatrix_graph::NodeId;
 
 /// Languages whose runtimes load modules from case-insensitive filesystems,
@@ -23,6 +22,8 @@ pub(super) struct ResolutionContext<'a> {
     repository_label: String,
     /// Workspace crate roots: normalized crate name -> `src` directory.
     rust_roots: BTreeMap<String, String>,
+    /// The module tree the Rust `mod` declarations build.
+    rust_tree: RustTree,
     /// Java classpath index: `com/x/Y.java` suffix -> repository path.
     java_index: BTreeMap<String, String>,
     /// Go modules the repository's `go.mod` files declare.
@@ -34,12 +35,9 @@ pub(super) struct ResolutionContext<'a> {
 }
 
 impl<'a> ResolutionContext<'a> {
-    pub(super) fn new(
-        files: &'a BTreeMap<String, NodeId>,
-        repository_label: &str,
-        root: &Path,
-        imports: &[PendingImport],
-    ) -> Self {
+    pub(super) fn new(sources: &ImportSources<'a>, imports: &[PendingImport]) -> Self {
+        let (files, symbols) = (sources.files, sources.symbols);
+        let (repository_label, root) = (sources.repository_label, sources.root);
         let script = if imports
             .iter()
             .any(|item| matches!(item.language, Language::JavaScript | Language::TypeScript))
@@ -48,38 +46,15 @@ impl<'a> ResolutionContext<'a> {
         } else {
             ScriptResolver::default()
         };
-        let mut rust_roots = BTreeMap::new();
-        if imports.iter().any(|item| item.language == Language::Rust) {
-            for path in files.keys() {
-                let Some(crate_root) = path
-                    .strip_suffix("/src/lib.rs")
-                    .or_else(|| path.strip_suffix("/src/main.rs"))
-                else {
-                    continue;
-                };
-                let Some(name) = Path::new(crate_root)
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                else {
-                    continue;
-                };
-                rust_roots.insert(normalize_crate(name), format!("{crate_root}/src"));
-                if let Ok(manifest) =
-                    std::fs::read_to_string(root.join(crate_root).join("Cargo.toml"))
-                    && let Some(package) = cargo_package_name(&manifest)
-                {
-                    rust_roots.insert(normalize_crate(&package), format!("{crate_root}/src"));
-                }
-            }
-            if files.contains_key("src/lib.rs") || files.contains_key("src/main.rs") {
-                rust_roots.insert(normalize_crate(repository_label), "src".to_owned());
-                if let Ok(manifest) = std::fs::read_to_string(root.join("Cargo.toml"))
-                    && let Some(package) = cargo_package_name(&manifest)
-                {
-                    rust_roots.insert(normalize_crate(&package), "src".to_owned());
-                }
-            }
-        }
+        let (rust_roots, rust_tree) = if imports.iter().any(|item| item.language == Language::Rust)
+        {
+            (
+                rust_roots(files, root, repository_label),
+                RustTree::build(files, symbols, imports),
+            )
+        } else {
+            (BTreeMap::new(), RustTree::default())
+        };
         let mut java_index = BTreeMap::new();
         if imports.iter().any(|item| item.language == Language::Java) {
             for path in files.keys() {
@@ -115,6 +90,7 @@ impl<'a> ResolutionContext<'a> {
             root: root.to_path_buf(),
             repository_label: repository_label.to_owned(),
             rust_roots,
+            rust_tree,
             java_index,
             go_modules,
             folded_files,
@@ -159,8 +135,19 @@ impl<'a> ResolutionContext<'a> {
     }
 
     /// Resolution candidates, most specific first: language-native forms,
-    /// then whatever the project's own resolver configuration allows.
+    /// then whatever the project's own resolver configuration allows. A Rust
+    /// `mod` declaration, and a `use` path the module tree can walk, follow
+    /// the tree rather than the file layout.
     fn candidate_paths(&self, item: &PendingImport) -> Vec<String> {
+        if item.language == Language::Rust {
+            let (file, target) = (&item.source_path, &item.import.target);
+            if let Some(declared) = self.rust_tree.declared(file, target) {
+                return declared.to_vec();
+            }
+            if let Some(module) = self.rust_tree.use_file(file, target) {
+                return vec![module];
+            }
+        }
         let mut candidates = candidate_paths(item, &self.rust_roots);
         if matches!(item.language, Language::JavaScript | Language::TypeScript) {
             let specifier = clean_specifier(&item.import.target);

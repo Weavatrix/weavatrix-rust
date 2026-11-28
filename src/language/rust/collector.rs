@@ -105,7 +105,7 @@ impl Collector<'_> {
             owner: self.owner.symbol.clone(),
         });
         for argument in &node.args {
-            if let Some(name) = bare_path_name(argument) {
+            if let Some(name) = bare_path_name(argument).filter(|name| !self.locals.binds(name)) {
                 self.add_reference(name, EdgeKind::References, false, argument.span());
             }
         }

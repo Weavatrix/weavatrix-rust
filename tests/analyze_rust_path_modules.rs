@@ -3,6 +3,8 @@
 mod language_fixture;
 #[path = "analyze_rust_path_modules/module_paths.rs"]
 mod module_paths;
+#[path = "analyze_rust_path_modules/module_tree.rs"]
+mod module_tree;
 #[path = "analyze_rust_path_modules/receiver_calls.rs"]
 mod receiver_calls;
 #[path = "analyze_rust_path_modules/target_roots.rs"]

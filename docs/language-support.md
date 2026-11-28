@@ -83,6 +83,9 @@ module tree it declares: `mod` items (including `#[path]`, `mod.rs` and
 `name.rs`, and the directory of a `tests/`, `benches/`, `examples/` or
 `src/bin/` target root), `use` declarations with their aliases, `pub use`
 re-exports, unambiguous glob imports, and `crate`, `self` and `super` paths.
+As in rustc, a file loaded through `#[path]` keeps its own `mod` items beside
+it, like a `mod.rs`, and a `#[path]` inside an inline module starts from that
+module's directory. A local binding shadows a same-named item.
 `spans::trim_pairs(..)` and `workflow::change_impact(..)` through a
 re-export are calls. `Analyzer::default()` binds to the method of the impl
 whose self type is the `Analyzer` the path names; a same-named type elsewhere,

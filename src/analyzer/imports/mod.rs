@@ -47,7 +47,7 @@ pub(super) fn resolve(
     reexports: Vec<PendingImport>,
 ) -> Result<(ImportScopes, Vec<Diagnostic>)> {
     let files = sources.files;
-    let context = ResolutionContext::new(files, sources.repository_label, sources.root, &imports);
+    let context = ResolutionContext::new(sources, &imports);
     let native_items = imports.iter().chain(&reexports).collect::<Vec<_>>();
     let rust = native::rust_scopes(&context, files, sources.symbols, &native_items);
     let go = native::go_scopes(&context, files, &native_items);

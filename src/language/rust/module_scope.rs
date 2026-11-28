@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct ModuleScope {
     inline: Vec<String>,
+    /// The inline modules entered, as a `mod` declaration target spells them:
+    /// `name`, or `name=dir` under a `#[path = "dir"]` attribute.
+    declared: Vec<String>,
     path_modules: BTreeMap<String, String>,
 }
 
@@ -20,16 +23,20 @@ impl ModuleScope {
             .collect();
         Self {
             inline: Vec::new(),
+            declared: Vec::new(),
             path_modules,
         }
     }
 
-    pub(super) fn enter(&mut self, name: String) {
+    pub(super) fn enter(&mut self, module: &syn::ItemMod) {
+        let name = module.ident.to_string();
+        self.declared.push(declared_segment(&name, module));
         self.inline.push(name);
     }
 
     pub(super) fn leave(&mut self) {
         self.inline.pop();
+        self.declared.pop();
     }
 
     pub(super) fn target(&self, target: &str) -> String {
@@ -49,16 +56,38 @@ impl ModuleScope {
         scoped_use_target(path, &self.inline)
     }
 
-    pub(super) fn declared_target(&self, name: &str) -> String {
-        self.path_modules
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| self.target(&format!("self::{name}")))
+    /// The target of a `mod name;` declaration. At file level it is
+    /// `self::name`, or the `#[path]` file relative to this file's directory.
+    /// Inside inline modules it is `self::` followed by each enclosing module
+    /// and then the declared one, each written `name` or `name=path` when a
+    /// `#[path]` attribute moves it: the module tree resolves those against
+    /// directories only it knows.
+    pub(super) fn declared_target(&self, module: &syn::ItemMod) -> String {
+        let name = module.ident.to_string();
+        if self.declared.is_empty() {
+            return match module_path(module) {
+                Some((_, relative)) => relative,
+                None => format!("self::{name}"),
+            };
+        }
+        format!(
+            "self::{}::{}",
+            self.declared.join("::"),
+            declared_segment(&name, module)
+        )
     }
 }
 
-fn module_path(module: &syn::ItemMod) -> Option<(String, String)> {
-    let path = module.attrs.iter().find_map(|attribute| {
+fn declared_segment(name: &str, module: &syn::ItemMod) -> String {
+    match path_attribute(module) {
+        Some(path) => format!("{name}={path}"),
+        None => name.to_owned(),
+    }
+}
+
+/// The `#[path = "..."]` value; `#[cfg_attr(.., path = ..)]` is not read.
+fn path_attribute(module: &syn::ItemMod) -> Option<String> {
+    module.attrs.iter().find_map(|attribute| {
         if !attribute.path().is_ident("path") {
             return None;
         }
@@ -72,7 +101,11 @@ fn module_path(module: &syn::ItemMod) -> Option<(String, String)> {
             return None;
         };
         Some(path.value())
-    })?;
+    })
+}
+
+fn module_path(module: &syn::ItemMod) -> Option<(String, String)> {
+    let path = path_attribute(module)?;
     let relative = if path.starts_with(['.', '/']) {
         path
     } else {

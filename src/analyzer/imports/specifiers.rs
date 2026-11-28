@@ -66,6 +66,15 @@ pub(super) fn classify_specifier(item: &PendingImport) -> SpecifierClass {
         // Markup and style specifiers are always paths: there is no package
         // manager that `<script src>` or `@import "x.css"` could name.
         _ if matches!(item.language.as_str(), "html" | "css") => true,
+        // A `crate`, `self` or `super` path and a `#[path]` file are modules
+        // of this crate; no package is ever named that way.
+        Language::Rust => {
+            target.starts_with(['.', '/'])
+                || matches!(
+                    target.split("::").next().map(str::trim),
+                    Some("crate" | "self" | "super")
+                )
+        }
         _ => return SpecifierClass::Package,
     };
     if !path_shaped {

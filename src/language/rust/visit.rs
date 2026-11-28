@@ -152,12 +152,10 @@ impl<'ast> Visit<'ast> for Collector<'_> {
                 is_public(&node.vis),
             );
             if node.content.is_some() {
-                collector.module_scope.enter(node.ident.to_string());
+                collector.module_scope.enter(node);
             } else {
                 // `mod x;` pulls in x.rs or x/mod.rs; keep those files reachable.
-                let target = collector
-                    .module_scope
-                    .declared_target(&node.ident.to_string());
+                let target = collector.module_scope.declared_target(node);
                 collector.facts.imports.push(ImportFact::new(
                     target,
                     source_span(collector.path, node.span()),

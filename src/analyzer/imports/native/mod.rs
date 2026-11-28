@@ -2,19 +2,59 @@
 //! Rust module tree with every `use`, and the package each Go import names.
 
 mod go;
+mod rust_declarations;
+mod rust_tree;
 
 use super::PendingImport;
-use super::paths::has_extension;
+use super::languages::{cargo_package_name, normalize_crate};
 use super::resolution::ResolutionContext;
 use super::scopes::{RustScopes, RustUse};
 use crate::language::Language;
 pub(super) use go::{GoModules, described, go_modules, go_scopes, module_directory};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use weavatrix_graph::{NodeId, SourceSpan};
+use rust_declarations::{FileSymbols, declared_module, module_symbols};
+pub(super) use rust_tree::RustTree;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use weavatrix_graph::NodeId;
 
-type FileSymbols = HashMap<String, HashMap<String, Vec<NodeId>>>;
-/// File -> the module symbols it declares, with their name position.
-type ModuleSymbols<'a> = BTreeMap<&'a str, Vec<(&'a str, u32, u32)>>;
+/// Workspace crate roots: normalized crate name -> `src` directory, by the
+/// directory name and by the `[package]` name its `Cargo.toml` declares.
+pub(super) fn rust_roots(
+    files: &BTreeMap<String, NodeId>,
+    root: &Path,
+    repository_label: &str,
+) -> BTreeMap<String, String> {
+    let mut roots = BTreeMap::new();
+    for path in files.keys() {
+        let Some(crate_root) = path
+            .strip_suffix("/src/lib.rs")
+            .or_else(|| path.strip_suffix("/src/main.rs"))
+        else {
+            continue;
+        };
+        let Some(name) = Path::new(crate_root)
+            .file_name()
+            .and_then(|value| value.to_str())
+        else {
+            continue;
+        };
+        roots.insert(normalize_crate(name), format!("{crate_root}/src"));
+        if let Ok(manifest) = std::fs::read_to_string(root.join(crate_root).join("Cargo.toml"))
+            && let Some(package) = cargo_package_name(&manifest)
+        {
+            roots.insert(normalize_crate(&package), format!("{crate_root}/src"));
+        }
+    }
+    if files.contains_key("src/lib.rs") || files.contains_key("src/main.rs") {
+        roots.insert(normalize_crate(repository_label), "src".to_owned());
+        if let Ok(manifest) = std::fs::read_to_string(root.join("Cargo.toml"))
+            && let Some(package) = cargo_package_name(&manifest)
+        {
+            roots.insert(normalize_crate(&package), "src".to_owned());
+        }
+    }
+    roots
+}
 
 /// A `mod name;` item is recognized by the module symbol inside its span,
 /// which also names the module a `#[path]` attribute points elsewhere. Every
@@ -89,51 +129,6 @@ pub(super) fn rust_scopes(
         .map(|entry| entry.local.clone())
         .collect();
     scopes
-}
-
-fn module_symbols<'a>(
-    files: &'a BTreeMap<String, NodeId>,
-    symbols: &'a FileSymbols,
-) -> ModuleSymbols<'a> {
-    let mut modules = ModuleSymbols::new();
-    for path in files.keys().filter(|path| has_extension(path, "rs")) {
-        let Some(names) = symbols.get(path) else {
-            continue;
-        };
-        for (name, ids) in names {
-            for (line, column) in ids.iter().filter_map(|id| module_position(id.as_str())) {
-                modules
-                    .entry(path.as_str())
-                    .or_default()
-                    .push((name.as_str(), line, column));
-            }
-        }
-    }
-    for declared in modules.values_mut() {
-        declared.sort_unstable_by_key(|(name, line, column)| (*line, *column, *name));
-    }
-    modules
-}
-
-fn module_position(id: &str) -> Option<(u32, u32)> {
-    if !id.contains("#module:") {
-        return None;
-    }
-    let (_, position) = id.rsplit_once('@')?;
-    let (line, column) = position.split_once(':')?;
-    Some((line.parse().ok()?, column.parse().ok()?))
-}
-
-fn declared_module<'a>(
-    span: &SourceSpan,
-    modules: Option<&Vec<(&'a str, u32, u32)>>,
-) -> Option<&'a str> {
-    let start = (span.start.line, span.start.column);
-    let end = (span.end.line, span.end.column);
-    modules?
-        .iter()
-        .find(|(_, line, column)| (start..=end).contains(&(*line, *column)))
-        .map(|(name, ..)| *name)
 }
 
 /// `a::b::c`, `a::b as c`, `a::{self as c}`, `a::b::*`, and `a::b::self`.
