@@ -149,7 +149,9 @@ fn resolve_imports(
         } else {
             vec![add_package(graph, &item)?]
         };
-        let evidence = if is_local {
+        let evidence = if is_local && item.import.embedded {
+            "repository file embedded at compile time"
+        } else if is_local {
             "repository import resolved to a source file"
         } else {
             "external package import"

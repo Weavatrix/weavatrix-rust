@@ -1,3 +1,5 @@
+mod unused;
+
 use super::entry_points::entry_points;
 use super::paths::{path_is_in_scope, requested_path_scope};
 use crate::engine::RepositoryState;
@@ -5,6 +7,17 @@ use crate::operations::{optional_bool, optional_u64};
 use blazingly_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use weavatrix_graph::{EdgeKind, GraphView, NodeIndex, NodeKind};
+
+/// Entry points listed beside their count; the full set is often hundreds of
+/// test and bench files that say nothing about the candidates.
+const ENTRY_POINT_SAMPLE: usize = 10;
+
+/// Why one node is a review candidate.
+struct Finding {
+    confidence: &'static str,
+    score: u64,
+    reason: &'static str,
+}
 
 pub(in crate::operations) fn dead_code(
     state: &RepositoryState,
@@ -22,7 +35,12 @@ pub(in crate::operations) fn dead_code(
     let _ = optional_bool(args, "include_classified")?;
     let entries = entry_points(state);
     let reachable = reachable_from(state, &entries);
-    let candidates = state
+    let entry_nodes = entries
+        .iter()
+        .filter_map(|index| state.graph().node_at(*index))
+        .collect::<Vec<_>>();
+    let review = unused::Review::new(state, &entry_nodes);
+    let mut candidates = state
         .graph()
         .nodes()
         .iter()
@@ -53,36 +71,70 @@ pub(in crate::operations) fn dead_code(
         .filter(|(_, node)| !is_packaging_manifest_noise(node))
         .filter_map(|(slot, node)| {
             let index = NodeIndex::new(u32::try_from(slot).unwrap_or(u32::MAX));
-            if reachable.contains(&index) {
-                return None;
-            }
-            let references = state
-                .graph()
-                .incoming_at(index)
-                .filter(|edge| edge.kind != EdgeKind::Contains && !type_only_import(edge))
-                .count();
-            let (confidence, confidence_score) = confidence(node);
-            if references != 0 || confidence_score < min_confidence {
-                return None;
-            }
-            Some(json!({
-                "node": crate::operations::graph::compact_node(node),
-                "confidence": confidence,
-                "confidence_score": confidence_score,
-                "reason": "unreachable from any declared entry point and no incoming call/import/reference evidence",
-                "caveat": "framework, reflection, public API, runtime and generated use may be invisible"
-            }))
+            let finding = if reachable.contains(&index) {
+                review.unused_function(index, node)?
+            } else {
+                unreachable(state, index, node)?
+            };
+            (finding.score >= min_confidence).then_some((node, finding))
         })
+        .collect::<Vec<_>>();
+    // Strongest evidence first, so `top_n` cuts the weakest tier.
+    candidates.sort_by(|(left, left_finding), (right, right_finding)| {
+        right_finding
+            .score
+            .cmp(&left_finding.score)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    let total = candidates.len();
+    let candidates = candidates
+        .into_iter()
         .take(top)
+        .map(|(node, finding)| {
+            json!({
+                "node": crate::operations::graph::compact_node(node),
+                "confidence": finding.confidence,
+                "confidence_score": finding.score,
+                "reason": finding.reason,
+                "caveat": "framework, reflection, public API, runtime and generated use may be invisible"
+            })
+        })
+        .collect::<Vec<_>>();
+    let sample = entry_nodes
+        .iter()
+        .filter(|node| path_is_in_scope(&node.label, path_scope.as_deref()))
+        .map(|node| node.id.as_str())
+        .take(ENTRY_POINT_SAMPLE)
         .collect::<Vec<_>>();
     Ok(json!({
         "candidates": candidates,
-        "entry_points": entries.iter().filter_map(|index| {
-            state.graph().node_at(*index).map(|node| node.id.as_str())
-        }).collect::<Vec<_>>(),
+        "total_candidates": total,
+        "entry_point_count": entries.len(),
+        "entry_points": sample,
         "reachable_nodes": reachable.len(),
         "verdict": "REVIEW_ONLY"
     }))
+}
+
+/// A node no entry point reaches, when nothing else points at it either.
+fn unreachable(
+    state: &RepositoryState,
+    index: NodeIndex,
+    node: &weavatrix_graph::Node,
+) -> Option<Finding> {
+    let referenced = state
+        .graph()
+        .incoming_at(index)
+        .any(|edge| edge.kind != EdgeKind::Contains && !type_only_import(edge));
+    if referenced {
+        return None;
+    }
+    let (confidence, score) = confidence(node);
+    Some(Finding {
+        confidence,
+        score,
+        reason: "unreachable from any declared entry point and no incoming call/import/reference evidence",
+    })
 }
 
 fn requested_kinds(args: &Value) -> Result<Option<BTreeSet<String>>, String> {
@@ -130,15 +182,18 @@ fn confidence(node: &weavatrix_graph::Node) -> (&'static str, u64) {
     if node.kind == NodeKind::File {
         return ("low", 25);
     }
-    let exported = matches!(
-        node.attributes.get("exported"),
-        Some(weavatrix_graph::AttributeValue::Bool(true))
-    );
-    if exported {
+    if flag(node, "exported") {
         ("medium", 50)
     } else {
         ("high", 85)
     }
+}
+
+fn flag(node: &weavatrix_graph::Node, name: &str) -> bool {
+    matches!(
+        node.attributes.get(name),
+        Some(weavatrix_graph::AttributeValue::Bool(true))
+    )
 }
 
 /// Everything a declared entry point can reach through runtime graph edges.

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- find_dead_code: a JavaScript or TypeScript function or class named as a
+  value (`handler = onClick`, `{ run: start, stop }`, `[a, b]`,
+  `cond ? a : b`, `export { later }`, `export default App`) now carries a
+  `references` edge, and so does a Rust path passed to a function or method
+  (`apply(render)`, `.and_then(manifests::parse)`). `include_str!`,
+  `include_bytes!` and `include!` add an `imports` edge to the embedded file,
+  with the detail `repository file embedded at compile time` and the new
+  `ImportFact::embedded` flag, so embedded assets are reachable. Candidates
+  are sorted strongest first before `top_n` cuts them, and `total_candidates`
+  counts them all. `entry_points` is at most 10 ids, under `path` when it is
+  set, beside the new `entry_point_count`, instead of every entry point. A
+  Rust, JavaScript or TypeScript function inside a reachable file that
+  nothing calls, references or imports is now a candidate: 85 when private,
+  25 when exported. Tests, `main`, the exports of an entry file, a name its
+  file declares twice and methods are not reviewed, nor are Rust functions in
+  a build without `lang-rust`.
 - Rust imports follow the module tree rustc builds. `use super::cycles`
   reaches the file a `#[path = "graph/cycles.rs"] mod cycles;` loads, a
   `mod roots;` inside a `#[path]`-loaded file resolves beside that file (rustc

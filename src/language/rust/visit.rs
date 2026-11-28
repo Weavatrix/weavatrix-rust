@@ -203,6 +203,11 @@ impl<'ast> Visit<'ast> for Collector<'_> {
         syn::visit::visit_stmt_macro(self, node);
     }
 
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        self.collect_embedded_file(node);
+        syn::visit::visit_macro(self, node);
+    }
+
     fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
         // Never bind a qualified path by its final segment alone.
         if node.qself.is_none()

@@ -105,9 +105,7 @@ impl Collector<'_> {
             owner: self.owner.symbol.clone(),
         });
         for argument in &node.args {
-            if let Some(name) = bare_path_name(argument).filter(|name| !self.locals.binds(name)) {
-                self.add_reference(name, EdgeKind::References, false, argument.span());
-            }
+            self.add_passed_value(argument);
         }
         if node.method == "route" {
             for (method, path) in route_call(node) {
@@ -140,6 +138,36 @@ impl Collector<'_> {
         if let Some(name) = associated_owner_name(&node.func) {
             self.add_reference(name, EdgeKind::References, false, node.func.span());
         }
+        for argument in &node.args {
+            self.add_passed_value(argument);
+        }
+    }
+
+    /// A path passed as an argument - `apply(render)`,
+    /// `.and_then(manifests::parse)` - hands over the item it names, which is
+    /// a use even though this call site does not call it. A bare name the
+    /// function binds as a local is that local; a module path keeps its
+    /// qualifier so the analyzer walks the module tree, as for a path call.
+    fn add_passed_value(&mut self, argument: &syn::Expr) {
+        if let Some(name) = bare_path_name(argument) {
+            if !self.locals.binds(&name) {
+                self.add_reference(name, EdgeKind::References, false, argument.span());
+            }
+            return;
+        }
+        let (Some(qualifier), Some(name)) = (path_qualifier(argument), callable_name(argument))
+        else {
+            return;
+        };
+        let scoped = self.module_scope.scoped(&qualifier);
+        self.facts.references.push(ReferenceFact {
+            name,
+            kind: EdgeKind::References,
+            receiver: Some(format!("{scoped}::")),
+            qualified: true,
+            span: source_span(self.path, argument.span()),
+            owner: self.owner.symbol.clone(),
+        });
     }
 
     /// Records a call whose target is not a bare name of this file: the tail
@@ -160,6 +188,37 @@ impl Collector<'_> {
             span: source_span(self.path, span),
             owner: self.owner.symbol.clone(),
         });
+    }
+
+    /// `include_str!("x")`, `include_bytes!("x")` and `include!("x")` compile
+    /// the file at `x`, relative to this file's directory, into this one. A
+    /// path built by another macro (`concat!(env!(..), ..)`) is not read.
+    pub(super) fn collect_embedded_file(&mut self, mac: &syn::Macro) {
+        let named = mac.path.segments.last().is_some_and(|segment| {
+            matches!(
+                segment.ident.to_string().as_str(),
+                "include_str" | "include_bytes" | "include"
+            )
+        });
+        let Some(path) = named
+            .then(|| syn::parse2::<syn::LitStr>(mac.tokens.clone()).ok())
+            .flatten()
+            .map(|literal| literal.value().replace('\\', "/"))
+        else {
+            return;
+        };
+        if path.is_empty() || path.starts_with('/') || path.contains(':') {
+            return;
+        }
+        let target = if path.starts_with('.') {
+            path
+        } else {
+            format!("./{path}")
+        };
+        self.facts.imports.push(super::ImportFact::embedded(
+            target,
+            source_span(self.path, mac.span()),
+        ));
     }
 
     pub(super) fn add_endpoint(&mut self, method: &str, path: &str, span: Span) {

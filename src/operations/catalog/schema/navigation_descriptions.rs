@@ -24,7 +24,7 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
             "type": "integer",
             "minimum": 0,
             "maximum": 100,
-            "description": "Tiers: 25 unreferenced file, 50 unreached export, 85 unreferenced private symbol"
+            "description": "Tiers: 25 unreached file or unused export in a reachable file, 50 unreached export, 85 unreferenced private symbol"
         })),
         ("context_bundle" | "inspect_symbol", "max_references") => Some(json!({
             "type": "integer",

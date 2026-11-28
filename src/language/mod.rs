@@ -8,6 +8,7 @@ mod contract;
 mod dify;
 pub(crate) mod frameworks;
 mod graphql;
+mod imports;
 mod json;
 mod mermaid;
 mod n8n;
@@ -35,6 +36,7 @@ pub(crate) use web3::{
     looks_promising as web3_looks_promising,
 };
 
+pub use imports::{ImportBindingFact, ImportFact};
 #[cfg(feature = "lang-rust")]
 pub use rust::RustAdapter;
 
@@ -137,54 +139,6 @@ pub struct ReferenceFact {
     pub qualified: bool,
     pub span: SourceSpan,
     pub owner: Option<SymbolLocator>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportBindingFact {
-    /// The name exported by the imported module.
-    pub imported: String,
-    /// The name made available in the importing file.
-    pub local: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportFact {
-    pub target: String,
-    pub span: SourceSpan,
-    /// A type-position import (`import type { X } from ...`). It disappears at
-    /// compile time, so it couples declarations without coupling runtime
-    /// behaviour, and architecture rules distinguish the two.
-    pub type_only: bool,
-    /// Exact exported-to-local bindings, when the parser can prove them.
-    pub bindings: Vec<ImportBindingFact>,
-}
-
-impl ImportFact {
-    #[must_use]
-    pub fn new(target: String, span: SourceSpan) -> Self {
-        Self {
-            target,
-            span,
-            type_only: false,
-            bindings: Vec::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn type_only(target: String, span: SourceSpan) -> Self {
-        Self {
-            target,
-            span,
-            type_only: true,
-            bindings: Vec::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn with_bindings(mut self, bindings: Vec<ImportBindingFact>) -> Self {
-        self.bindings = bindings;
-        self
-    }
 }
 
 /// One `use(prefix, target)`-style router mount observed in a source file.

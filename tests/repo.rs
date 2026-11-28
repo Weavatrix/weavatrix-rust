@@ -15,6 +15,8 @@ mod web3_support;
 mod api_contract_gaps;
 #[path = "repo/scan/clone_scope.rs"]
 mod clone_scope;
+#[path = "repo/dead_code_review.rs"]
+mod dead_code_review;
 #[path = "repo/duplicate_evidence.rs"]
 mod duplicate_evidence;
 #[path = "repo/duplicate_visibility.rs"]

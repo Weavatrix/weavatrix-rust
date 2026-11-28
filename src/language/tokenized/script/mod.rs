@@ -15,9 +15,10 @@
 //! drops a declaration's scope when its statement ends without a body and
 //! gives a function-valued `const` exactly its parameters and body. It then
 //! corrects the parser's kinds, extents and owners, restores the members it
-//! lost, gives each passed name its own position, writes a receiver that is
-//! itself a member as its whole chain, and ends every span after its last
-//! character so that a column inside a name lies inside its span.
+//! lost, gives each passed name its own position, references a function
+//! named as a value anywhere else, writes a receiver that is itself a member
+//! as its whole chain, and ends every span after its last character so that
+//! a column inside a name lies inside its span.
 
 mod arrows;
 mod asi;
@@ -28,6 +29,7 @@ mod modules;
 mod reconcile;
 #[cfg(test)]
 mod tests;
+mod values;
 mod walk;
 
 use weavatrix_parse::{Facts, Language, Token};
@@ -43,5 +45,6 @@ pub(super) fn repair(facts: &mut Facts, text: &str, language: Language, tokens: 
     reconcile::references(facts, &cursor, &walk);
     calls::split(facts, text, language, &lines);
     calls::qualify_receivers(facts, text);
+    values::references(facts, &cursor, &walk, &lines);
     reconcile::close_spans(facts, &lines);
 }

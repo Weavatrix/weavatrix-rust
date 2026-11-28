@@ -134,7 +134,13 @@ schemas are authoritative.
   the code pass sees as one token and therefore never compares.
   Files named `.gen.` or `.generated.` stay out unless `include_boilerplate` is set.
 - `find_dead_code`: review candidates with entry-point, test, configuration,
-  dynamic, and external-use classification. Each candidate is id, label, kind, language, and span. A type-only import does not keep its target live.
+  dynamic, and external-use classification. Each candidate is id, label, kind, language, and span. A type-only import does not keep its target live;
+  a file compiled in by `include_str!`, `include_bytes!` or `include!` does.
+  A Rust, JavaScript or TypeScript function in a reachable file that nothing
+  calls, references or imports is a candidate too: 85 when private, 25 when
+  exported; tests, `main` and the exports of an entry file are skipped. Candidates are sorted strongest first
+  before `top_n` cuts them, and `entry_points` is a sample of at most 10 beside
+  `entry_point_count`, scoped to `path` when one is set.
 - `run_audit`: dependency, runtime, graph, and capability health. A named category collects only that section. At least 200 parsed edges with resolved edges under one fifth of that is REVIEW.
 - `coverage_map`: ingest LCOV, Istanbul, Tarpaulin JSON, or LLVM coverage
   onto graph nodes. The engine does not run tests. Weavatrix Quality writes
