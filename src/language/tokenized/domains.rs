@@ -70,7 +70,7 @@ const ROUTES: &[(&str, &str, bool)] = &[
 
 pub(super) fn domain(
     reference: &weavatrix_parse::Reference,
-    path: &str,
+    (path, text): (&str, &str),
     facts: &Facts,
     class_route_prefixes: &BTreeMap<String, String>,
     converted: &mut FileFacts,
@@ -108,18 +108,22 @@ pub(super) fn domain(
         })
     };
 
-    if name == "use"
-        && reference.receiver.is_some()
-        && let Some(binding) = reference.name_arguments.first()
-        && let Some(target) = facts
-            .imports
-            .iter()
-            .find(|import| import.names.iter().any(|name| name == binding))
-    {
-        converted.mounts.push(MountFact {
-            prefix: first.cloned().unwrap_or_default(),
-            target: target.specifier.clone(),
-        });
+    // `app.use('/admin', requireAuth, adminRouter)`: middleware may come
+    // before the router, so every imported name is a mount candidate. A
+    // mounted module that declares no route gains no endpoint.
+    if name == "use" && reference.receiver.is_some() {
+        for binding in &reference.name_arguments {
+            if let Some(target) = facts
+                .imports
+                .iter()
+                .find(|import| import.names.iter().any(|name| name == binding))
+            {
+                converted.mounts.push(MountFact {
+                    prefix: first.cloned().unwrap_or_default(),
+                    target: target.specifier.clone(),
+                });
+            }
+        }
     }
 
     let Some(argument) = first else {
@@ -136,7 +140,8 @@ pub(super) fn domain(
         converted.domains.push(route);
         return;
     }
-    if let Some(route) = route_fact(reference, argument, path, class_route_prefixes, owner()) {
+    let route_owner = decorated(reference, path, text, facts).or_else(owner);
+    if let Some(route) = route_fact(reference, argument, path, class_route_prefixes, route_owner) {
         converted.domains.push(route);
         return;
     }
@@ -158,6 +163,40 @@ pub(super) fn domain(
         span: span(&reference.span, path),
         owner: owner(),
     });
+}
+
+/// The function a decorator or annotation route (`@app.get("/x")`,
+/// `@GetMapping("/x")`) is written on: the first function declared after it.
+/// The parser's enclosing owner of a decorator line is the declaration
+/// before it, which is not the handler.
+fn decorated(
+    reference: &weavatrix_parse::Reference,
+    path: &str,
+    text: &str,
+    facts: &Facts,
+) -> Option<SymbolLocator> {
+    let line_start = text
+        .get(..reference.span.start)?
+        .rfind('\n')
+        .map_or(0, |at| at + 1);
+    if !text.get(line_start..)?.trim_start().starts_with('@') {
+        return None;
+    }
+    facts
+        .declarations
+        .iter()
+        .filter(|declaration| {
+            matches!(
+                declaration.kind,
+                DeclarationKind::Function | DeclarationKind::Method
+            ) && declaration.span.start > reference.span.end
+        })
+        .min_by_key(|declaration| declaration.span.start)
+        .map(|declaration| SymbolLocator {
+            name: declaration.name.clone(),
+            kind: node_kind(declaration.kind),
+            span: span(&declaration.span, path),
+        })
 }
 
 fn route_fact(

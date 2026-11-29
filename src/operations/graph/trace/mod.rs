@@ -1,7 +1,10 @@
 //! Exact endpoint lookup and bounded execution-path tracing.
 
 mod execution;
+mod handler;
 mod lookup;
+mod origin;
+mod registration;
 
 use crate::engine::RepositoryState;
 use crate::operations::{arg_u64, optional_str};
@@ -12,76 +15,144 @@ use lookup::{
     exposing_handlers, matching_endpoints, normalize_hint, normalize_method, normalize_path,
     not_found, path_match,
 };
+use weavatrix_graph::NodeIndex;
 
 pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let path = normalize_path(crate::operations::arg_str(args, "path")?);
     let method = optional_str(args, "method")?.map(normalize_method);
     let match_mode = path_match(args)?;
-    let handler_hint = optional_str(args, "handler_file")?.map(normalize_hint);
+    let raw_hint = optional_str(args, "handler_file")?.map(str::trim);
+    let handler_hint = raw_hint.map(normalize_hint);
     let query = json!({
         "path": path,
         "method": method,
         "match": match_mode.as_str(),
-        "handler_file": handler_hint
+        "handler_file": raw_hint
     });
 
     let mut candidates = matching_endpoints(state, args, &path, method.as_deref(), match_mode);
     if let Some(hint) = handler_hint.as_deref() {
         candidates.retain(|index| endpoint_matches_handler(state, *index, hint));
     }
+    let (candidates, test_sourced, test_skipped) = prefer_production(state, candidates);
     if candidates.is_empty() {
         return Ok(not_found(state, &query));
     }
     if candidates.len() > 1 {
-        return Ok(ambiguous(state, &query, &candidates));
+        let mut answer = ambiguous(state, &query, &candidates);
+        annotate(&mut answer, test_sourced, test_skipped);
+        return Ok(answer);
     }
 
     let endpoint_index = candidates[0];
-    let handlers = exposing_handlers(state, endpoint_index, handler_hint.as_deref());
-    if handlers.is_empty() && handler_hint.is_some() {
+    let sources = origin::production_sources(
+        state,
+        args,
+        endpoint_index,
+        exposing_handlers(state, endpoint_index, handler_hint.as_deref()),
+    );
+    if sources.is_empty() && handler_hint.is_some() {
         return Ok(not_found(state, &query));
     }
-    let handler_files = distinct_handler_files(state, &handlers);
-    if handler_hint.is_none() && handler_files.len() > 1 {
-        return Ok(ambiguous_handlers(&query, &handler_files));
+    let handler_files = distinct_handler_files(state, &sources);
+    if handler_files.len() > 1 {
+        if let Some(hint) = raw_hint {
+            let files = handler_files.into_iter().collect::<Vec<_>>();
+            return Err(format!(
+                "handler_file `{hint}` matches {} files that expose this endpoint: {}; pass a longer path suffix",
+                files.len(),
+                files.join(", ")
+            ));
+        }
+        let mut answer = ambiguous_handlers(&query, &handler_files);
+        annotate(&mut answer, test_sourced, test_skipped);
+        return Ok(answer);
     }
 
     let depth = usize::try_from(arg_u64(args, "max_depth").unwrap_or(4)).unwrap_or(4);
     let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(30)).unwrap_or(30);
-    let (ordered, edge_set, truncated, omitted_count) =
-        execution_path(state, endpoint_index, &handlers, depth, max_nodes.max(1));
+    let resolution = handler::resolve(state, endpoint_index, &sources);
+    let walk = execution_path(
+        state,
+        endpoint_index,
+        &resolution,
+        &sources,
+        (depth, max_nodes.max(1)),
+    );
+    report(
+        state,
+        args,
+        &query,
+        &Traced {
+            endpoint: endpoint_index,
+            resolution,
+            walk,
+            test_sourced,
+            test_skipped,
+        },
+    )
+}
 
+struct Traced {
+    endpoint: NodeIndex,
+    resolution: handler::Resolution,
+    walk: execution::Walk,
+    test_sourced: bool,
+    test_skipped: usize,
+}
+
+fn report(
+    state: &RepositoryState,
+    args: &Value,
+    query: &Value,
+    traced: &Traced,
+) -> Result<Value, String> {
+    let Traced {
+        resolution,
+        walk,
+        test_sourced,
+        test_skipped,
+        ..
+    } = traced;
+    let (test_sourced, test_skipped) = (*test_sourced, *test_skipped);
+    let truncated = walk.omitted() > 0;
     let endpoint = state
         .graph()
-        .node_at(endpoint_index)
+        .node_at(traced.endpoint)
         .ok_or_else(|| "endpoint node missing".to_owned())?;
-    let nodes = ordered
+    let nodes = walk
+        .ordered
         .iter()
         .filter_map(|index| state.graph().node_at(*index))
         .collect::<Vec<_>>();
-    let edges = edge_set
-        .into_iter()
-        .filter_map(|index| state.graph().edge_at(index))
+    let edges = walk
+        .edges
+        .iter()
+        .filter_map(|index| state.graph().edge_at(*index))
         .collect::<Vec<_>>();
     let excerpts = source_excerpts(state, args, &nodes);
     let full = optional_str(args, "response_detail")?.unwrap_or("compact") == "full";
     let (shown_nodes, shown_edges) = rows(&nodes, &edges, full);
-    Ok(json!({
-        "state": if truncated { "INCOMPLETE" } else { "COMPLETE" },
+    let complete = !truncated && resolution.is_resolved();
+    let mut report = json!({
+        "state": if complete { "COMPLETE" } else { "INCOMPLETE" },
         "query": query,
         "endpoint": if full { json!(endpoint) } else { super::compact_node(endpoint) },
+        "handler": resolution.describe(state),
         "nodes": shown_nodes,
         "edges": shown_edges,
         "source_excerpts": excerpts,
         "truncated": truncated,
-        "omitted_count": omitted_count,
+        "omitted_count": walk.omitted(),
         "has_more": truncated,
         "completeness": {
-            "complete": !truncated,
+            "complete": complete,
             "reason": if truncated {
                 "bounded execution-path cap reached"
+            } else if !resolution.is_resolved() {
+                "the route registration names no handler the graph resolves; only where it is registered is shown"
             } else {
-                "bounded outgoing call graph exhausted"
+                "bounded outgoing call graph of the handler exhausted"
             }
         },
         "precision": "bounded_static_execution_path",
@@ -92,7 +163,45 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
             "runtime_evidence_present": false,
             "static_evidence_preserved": true
         }
-    }))
+    });
+    annotate(&mut report, test_sourced, test_skipped);
+    Ok(report)
+}
+
+/// Says whether the answer rests on test code: `test_sourced` always, a note
+/// when only test-sourced endpoints matched, and how many test-sourced
+/// endpoints production ones displaced.
+fn annotate(answer: &mut Value, test_sourced: bool, test_skipped: usize) {
+    let Some(object) = answer.as_object_mut() else {
+        return;
+    };
+    object.insert("test_sourced".to_owned(), json!(test_sourced));
+    if test_sourced {
+        object.insert(
+            "note".to_owned(),
+            json!("only test-sourced endpoints match: this route is written by test code, not served by production code"),
+        );
+    } else if test_skipped > 0 {
+        object.insert("test_sourced_skipped".to_owned(), json!(test_skipped));
+    }
+}
+
+/// Production endpoints win over test-sourced ones; a test-sourced endpoint
+/// is traced only when nothing else matches, and is flagged.
+fn prefer_production(
+    state: &RepositoryState,
+    candidates: Vec<NodeIndex>,
+) -> (Vec<NodeIndex>, bool, usize) {
+    let (tests, production): (Vec<_>, Vec<_>) = candidates
+        .into_iter()
+        .partition(|index| origin::is_test_sourced(state, *index));
+    if production.is_empty() {
+        let any = !tests.is_empty();
+        (tests, any, 0)
+    } else {
+        let skipped = tests.len();
+        (production, false, skipped)
+    }
 }
 
 /// Compact rows match `get_neighbors`; attributes and provenance come with

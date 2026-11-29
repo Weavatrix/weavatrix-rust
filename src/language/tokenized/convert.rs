@@ -80,7 +80,7 @@ pub(super) fn convert(
         let owner = reference_owner(facts, reference, path);
         domain(
             reference,
-            path,
+            (path, text),
             facts,
             &class_route_prefixes,
             &mut converted,

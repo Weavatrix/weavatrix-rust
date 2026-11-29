@@ -166,7 +166,7 @@ pub(super) fn distinct_handler_files(
         .iter()
         .filter_map(|index| state.graph().node_at(*index))
         .filter_map(node_path)
-        .map(|path| path.replace('\\', "/").to_ascii_lowercase())
+        .map(|path| path.replace('\\', "/"))
         .collect()
 }
 

@@ -27,7 +27,7 @@ mod read_source_extent;
 mod select_tests_selection;
 #[path = "javascript/sources.rs"]
 mod sources;
-#[path = "navigation/trace_endpoint.rs"]
+#[path = "navigation/trace_endpoint/mod.rs"]
 mod trace_endpoint;
 #[path = "navigation/typed_contract_trace.rs"]
 mod typed_contract_trace;

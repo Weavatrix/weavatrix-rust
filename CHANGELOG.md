@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- trace_endpoint walks from the route's handler, not from the file that
+  registers the route. The registration is read back from source: the last
+  name passed (`app.get('/x', auth, listItems)`) is the handler and earlier
+  names are middleware, a function literal passed inline is traced through
+  the calls written inside it, an axum `get(get_user).post(update_user)`
+  router gives each method its own handler, and a decorator or route
+  attribute names the function it is written on. Rows are ranked by call
+  distance from the handler, so `max_nodes` keeps the handler and its direct
+  callees first, and the new `handler` block reports `resolution`, `ids`,
+  `middleware` and `registered_at`. A registration whose handler cannot be
+  resolved is `INCOMPLETE` and shows only where it is registered, instead of
+  every function of every module the route file imports. A `handler_file`
+  suffix that matches several files is an error listing them, and candidate
+  paths keep their case. A route written only by test code (a test file, a
+  test-only declaration, or a string inside a `#[test]` function) is traced
+  with `test_sourced: true` and a note; production routes win over it and
+  `test_sourced_skipped` counts the ones left out.
+- A decorator or annotation route (`@app.get("/x")`, `@GetMapping("/x")`)
+  is exposed by the function it decorates, not by the declaration before it,
+  and `app.use('/admin', requireAuth, adminRouter)` mounts every imported
+  router it passes, so a router behind middleware is found by its full URL.
+
 - find_dead_code: a JavaScript or TypeScript function or class named as a
   value (`handler = onClick`, `{ run: start, stop }`, `[a, b]`,
   `cond ? a : b`, `export { later }`, `export default App`) now carries a
