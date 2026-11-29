@@ -92,8 +92,12 @@ schemas are authoritative.
   `moved_symbols`, `change: relocated`). An ambiguous group stays removed
   and added.
 - `select_tests`: the suites a change most plausibly needs to run - changed
-  suites, runner naming conventions in reverse, and suites reached through
-  bounded reverse dependencies.
+  suites, a changed file's own tests, runner naming conventions in reverse,
+  suites reached through bounded reverse dependencies, and suites that name a
+  dispatch key whose handler reaches the change. A suite that reaches the
+  change only through a dispatch hub (a function routing string keys through
+  6 or more match or switch arms) without naming such a key is listed apart,
+  in `weak_tests`.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`,
   `architecture_inventory`, and the available Git read operations. `search_code`

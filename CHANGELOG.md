@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- select_tests sees through dispatch hubs. A function whose calls fan out
+  through 6 or more match or switch arms keyed by string literals (`"name" =>
+  handler(..)`, `case "name":`) is a dispatch hub; a symbol walk up from the
+  changed file finds the keys whose handler reaches it within `depth`, and a
+  suite that names such a key as a string literal is selected with
+  `dispatch_key` (`key`, `hub`, `via`), even when it imports nothing. A suite
+  that reaches the change only through the hub's file without naming a
+  reaching key is a `hub_dependent`: it moves out of `tests` into the
+  path-only `weak_tests` tail, counted by `weak_total`. On this repository a
+  change to `health/clones/threshold.rs` now ranks its own two `#[test]`
+  functions and the six suites that name `find_duplicates` first, instead of
+  101 suites that sat mostly in alphabetical order. A changed source file with `#[test]` or other
+  test-only functions selects itself with `in_file_tests`. Suites order by
+  code evidence before parent-module mentions, then by the distance of that
+  evidence, the strongest reason, the number of reasons and path, never by
+  path alone; each lists at most 3 reasons with `reasons_total`, which bounds
+  a merge-range answer. `status` is `INCOMPLETE` with `limits` when a bound
+  cut a walk (it always said `COMPLETE`), `unindexed_files` lists changed
+  files the graph does not hold, `dispatch_keys` lists the reaching keys,
+  `max_nodes` defaults to 1000 (was 200, which cut the walk on this
+  repository), and suite text is read from disk for the languages the
+  snapshot does not capture, so module mentions and keys in JavaScript and
+  TypeScript suites are found.
 - trace_endpoint walks from the route's handler, not from the file that
   registers the route. The registration is read back from source: the last
   name passed (`app.get('/x', auth, listItems)`) is the handler and earlier

@@ -23,6 +23,8 @@ mod occurrence_navigation;
 mod occurrence_scip;
 #[path = "navigation/read_source_extent.rs"]
 mod read_source_extent;
+#[path = "navigation/select_tests_dispatch.rs"]
+mod select_tests_dispatch;
 #[path = "navigation/select_tests_selection.rs"]
 mod select_tests_selection;
 #[path = "javascript/sources.rs"]
