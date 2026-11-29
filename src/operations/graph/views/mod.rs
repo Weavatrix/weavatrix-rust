@@ -2,6 +2,7 @@ mod communities;
 mod endpoints;
 mod exclusions;
 mod hubs;
+mod merge;
 mod modules;
 mod product;
 mod projection;

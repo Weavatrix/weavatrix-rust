@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- list_communities and get_community no longer split most files into
+  one-file communities. The subsystem view called any file with three
+  coupled neighbours in two directories a shared utility and gave it a
+  community of its own, so a file that merely imported from three modules,
+  and the module files it imported, each stood alone: on this repository 387
+  of 410 communities held one file. A utility is now a file that
+  `hub_degree` or more files depend on from two or more other directories;
+  it stays in its own directory and its edges never merge two directories.
+  Directories merge when they share `resolution` coupled file pairs and the
+  merge raises modularity within their connected part, so a group that
+  couples with nothing else never moves an existing key. A directory with
+  one coupled file joins the group it couples with most, and files with no
+  coupling are counted in `isolated` instead of being dropped silently. On
+  this repository the view now gives 75 communities of 2 to 17 files and 2
+  isolated files. `communities_total` counts the communities beyond `top_n`,
+  and the algorithm is named `directory-modularity`.
 - select_tests sees through dispatch hubs. A function whose calls fan out
   through 6 or more match or switch arms keyed by string literals (`"name" =>
   handler(..)`, `case "name":`) is a dispatch hub; a symbol walk up from the

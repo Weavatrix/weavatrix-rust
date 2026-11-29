@@ -1,4 +1,5 @@
 use super::super::coupling::coupling_relations;
+use super::merge::{merge_units, ordered};
 use crate::engine::RepositoryState;
 use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{Node, NodeIndex, NodeKind};
@@ -6,6 +7,8 @@ use weavatrix_graph::{Node, NodeIndex, NodeKind};
 pub(super) struct Projection {
     pub clusters: Vec<Cluster>,
     pub boundaries: Vec<Boundary>,
+    /// Product files that share no coupling edge with any other product file.
+    pub isolated: Vec<String>,
     pub resolution: u64,
     pub hub_degree: u64,
 }
@@ -26,11 +29,11 @@ pub(super) struct Boundary {
     pub why: &'static str,
 }
 
-struct Pair {
-    left: String,
-    right: String,
-    left_dir: String,
-    right_dir: String,
+pub(super) struct Pair {
+    pub left: String,
+    pub right: String,
+    pub left_dir: String,
+    pub right_dir: String,
     relations: BTreeSet<String>,
 }
 
@@ -41,14 +44,24 @@ pub(super) fn project(
     hub_degree: u64,
 ) -> Projection {
     let files = file_paths(state, include_non_product);
-    let pairs = file_pairs(state, &files);
-    let hubs = hub_files(&pairs, hub_degree);
-    let parent = merge_directories(&pairs, &hubs, resolution);
-    let clusters = cluster(&files, &hubs, &parent);
+    let (pairs, dependents) = file_pairs(state, &files);
+    let hubs = hub_files(&dependents, hub_degree);
+    let coupled = pairs
+        .iter()
+        .flat_map(|pair| [pair.left.as_str(), pair.right.as_str()])
+        .collect::<BTreeSet<_>>();
+    let unit_keys = merge_units(&coupled, &pairs, &hubs, resolution);
+    let isolated = files
+        .keys()
+        .filter(|path| !coupled.contains(path.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    let clusters = cluster(&files, &hubs, &unit_keys, &coupled);
     let keys = file_keys(&clusters);
     Projection {
         clusters,
         boundaries: boundaries(&pairs, &hubs, &keys),
+        isolated,
         resolution,
         hub_degree,
     }
@@ -79,9 +92,15 @@ fn file_paths(state: &RepositoryState, include_non_product: bool) -> BTreeMap<St
         .collect()
 }
 
-fn file_pairs(state: &RepositoryState, files: &BTreeMap<String, NodeIndex>) -> Vec<Pair> {
+/// Coupled file pairs, undirected, and for every file the files that depend
+/// on it.
+fn file_pairs(
+    state: &RepositoryState,
+    files: &BTreeMap<String, NodeIndex>,
+) -> (Vec<Pair>, BTreeMap<String, BTreeSet<String>>) {
     let allowed = coupling_relations();
     let mut weights = BTreeMap::<(String, String), BTreeSet<String>>::new();
+    let mut dependents = BTreeMap::<String, BTreeSet<String>>::new();
     for node in state.graph().nodes() {
         let Some(origin) = owning_file(node, files) else {
             continue;
@@ -102,14 +121,17 @@ fn file_pairs(state: &RepositoryState, files: &BTreeMap<String, NodeIndex>) -> V
             if origin == dest {
                 continue;
             }
-            let (left, right) = ordered(&origin, &dest);
+            dependents
+                .entry(dest.clone())
+                .or_default()
+                .insert(origin.clone());
             weights
-                .entry((left, right))
+                .entry(ordered(&origin, &dest))
                 .or_default()
                 .insert(edge.kind.as_str().to_owned());
         }
     }
-    weights
+    let pairs = weights
         .into_iter()
         .map(|((left, right), relations)| Pair {
             left_dir: directory(&left),
@@ -118,7 +140,8 @@ fn file_pairs(state: &RepositoryState, files: &BTreeMap<String, NodeIndex>) -> V
             right,
             relations,
         })
-        .collect()
+        .collect();
+    (pairs, dependents)
 }
 
 fn owning_file(node: &Node, files: &BTreeMap<String, NodeIndex>) -> Option<String> {
@@ -129,92 +152,60 @@ fn owning_file(node: &Node, files: &BTreeMap<String, NodeIndex>) -> Option<Strin
     files.contains_key(&path).then_some(path)
 }
 
-fn hub_files(pairs: &[Pair], hub_degree: u64) -> BTreeSet<String> {
-    let mut neighbors = BTreeMap::<String, BTreeSet<String>>::new();
-    for pair in pairs {
-        neighbors
-            .entry(pair.left.clone())
-            .or_default()
-            .insert(pair.right.clone());
-        neighbors
-            .entry(pair.right.clone())
-            .or_default()
-            .insert(pair.left.clone());
-    }
-    neighbors
-        .into_iter()
-        .filter(|(_, adjacent)| {
-            let territories = adjacent
+/// A shared utility: at least `hub_degree` files depend on it, from at least
+/// two directories other than its own. What a file itself depends on never
+/// makes it a utility.
+fn hub_files(dependents: &BTreeMap<String, BTreeSet<String>>, hub_degree: u64) -> BTreeSet<String> {
+    dependents
+        .iter()
+        .filter(|(path, users)| {
+            let home = directory(path);
+            let territories = users
                 .iter()
-                .map(|path| directory(path))
+                .map(|user| directory(user))
+                .filter(|territory| *territory != home)
                 .collect::<BTreeSet<_>>();
-            adjacent.len() as u64 >= hub_degree && territories.len() >= 2
+            users.len() as u64 >= hub_degree && territories.len() >= 2
         })
-        .map(|(path, _)| path)
+        .map(|(path, _)| path.clone())
         .collect()
 }
 
-fn merge_directories(
-    pairs: &[Pair],
-    hubs: &BTreeSet<String>,
-    resolution: u64,
-) -> BTreeMap<String, String> {
-    let mut parent = BTreeMap::new();
-    let mut votes = BTreeMap::<(String, String), u64>::new();
-    for pair in pairs {
-        if hubs.contains(&pair.left)
-            || hubs.contains(&pair.right)
-            || pair.left_dir == pair.right_dir
-        {
-            continue;
-        }
-        let key = ordered(&pair.left_dir, &pair.right_dir);
-        *votes.entry(key).or_default() += 1;
-    }
-    for ((left, right), count) in votes {
-        if count < resolution {
-            continue;
-        }
-        let root_left = root(&parent, &left);
-        let root_right = root(&parent, &right);
-        if root_left != root_right {
-            parent.insert(
-                root_left.clone().max(root_right.clone()),
-                root_left.min(root_right),
-            );
-        }
-    }
-    parent
-}
-
+/// Files grouped by the subsystem their directory merged into. Files with no
+/// coupling at all are reported apart, never as one-file communities. A group
+/// whose files are mostly shared utilities is a `utility` community.
 fn cluster(
     files: &BTreeMap<String, NodeIndex>,
     hubs: &BTreeSet<String>,
-    parent: &BTreeMap<String, String>,
+    unit_keys: &BTreeMap<String, String>,
+    coupled: &BTreeSet<&str>,
 ) -> Vec<Cluster> {
     let mut groups = BTreeMap::<String, Vec<(String, NodeIndex)>>::new();
     for (path, index) in files {
-        let key = if hubs.contains(path) {
-            path.clone()
-        } else {
-            root(parent, &directory(path))
-        };
+        if !coupled.contains(path.as_str()) {
+            continue;
+        }
+        let unit = directory(path);
+        let key = unit_keys.get(&unit).cloned().unwrap_or(unit);
         groups.entry(key).or_default().push((path.clone(), *index));
     }
     let mut clusters = groups
         .into_iter()
-        .filter_map(|(key, mut members)| {
-            members.sort_by(|left, right| left.0.cmp(&right.0));
-            let utility = members.iter().any(|(path, _)| hubs.contains(path));
-            if !utility && members.len() < 2 {
-                return None;
-            }
-            Some(Cluster {
+        .map(|(key, members)| {
+            let utilities = members
+                .iter()
+                .filter(|(path, _)| hubs.contains(path))
+                .count();
+            Cluster {
                 key,
-                kind: if utility { "utility" } else { "subsystem" },
+                kind: if utilities * 2 > members.len() {
+                    "utility"
+                } else {
+                    "subsystem"
+                },
                 files: members.iter().map(|(_, index)| *index).collect(),
                 paths: members.into_iter().map(|(path, _)| path).collect(),
-            })
+            }
         })
         .collect::<Vec<_>>();
     clusters.sort_by(|left, right| {
@@ -268,28 +259,9 @@ fn boundaries(
         .collect()
 }
 
-fn directory(path: &str) -> String {
+pub(super) fn directory(path: &str) -> String {
     match path.rfind('/') {
         Some(index) => path[..index].to_owned(),
         None => "(root)".to_owned(),
-    }
-}
-
-fn root(parent: &BTreeMap<String, String>, node: &str) -> String {
-    let mut current = node.to_owned();
-    for _ in 0..64 {
-        match parent.get(&current) {
-            Some(next) if next != &current => current = next.clone(),
-            _ => break,
-        }
-    }
-    current
-}
-
-fn ordered(left: &str, right: &str) -> (String, String) {
-    if left <= right {
-        (left.to_owned(), right.to_owned())
-    } else {
-        (right.to_owned(), left.to_owned())
     }
 }

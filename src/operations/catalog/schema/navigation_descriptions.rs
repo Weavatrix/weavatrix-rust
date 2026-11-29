@@ -61,7 +61,7 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "enum": ["subsystems", "connectivity"],
             "default": "subsystems",
-            "description": "subsystems: directory projection where weak bridges and shared utilities do not merge modules; connectivity: weak components"
+            "description": "subsystems: directories merged by modularity over coupled file pairs, where weak bridges and shared utilities do not merge modules; connectivity: weak components"
         })),
         ("shortest_path", "path_kind") => Some(json!({
             "type": "string",

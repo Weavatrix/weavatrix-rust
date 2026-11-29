@@ -117,7 +117,7 @@ fn subsystems(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let boundaries_total = touching.len();
     Ok(json!({
         "view": "subsystems",
-        "algorithm": "directory-resolution",
+        "algorithm": "directory-modularity",
         "interpretation": "derived_projection",
         "parameters": {
             "resolution": projection.resolution,
@@ -127,6 +127,12 @@ fn subsystems(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         "communities": projection.clusters.iter().take(top).enumerate().map(|(id, cluster)| {
             summary(id, cluster, declaration.as_ref())
         }).collect::<Vec<_>>(),
+        "communities_total": projection.clusters.len(),
+        "communities_truncated": projection.clusters.len() > top,
+        "isolated": {
+            "files": projection.isolated.len(),
+            "sample": projection.isolated.iter().take(top).collect::<Vec<_>>()
+        },
         "boundaries": touching.iter().take(top).map(|item| {
             json!({
                 "from": item.from,

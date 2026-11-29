@@ -154,6 +154,118 @@ fn get_community_reads_a_numeric_string_as_one_community() {
     );
 }
 
+/// Three files in `dir` named `{prefix}1..3`, the first importing the other two.
+fn write_cluster(fixture: &Fixture, dir: &str, prefix: &str) {
+    fixture.write(
+        &format!("{dir}/{prefix}1.js"),
+        &format!(
+            "import {{ {prefix}2 }} from './{prefix}2.js';\nimport {{ {prefix}3 }} from './{prefix}3.js';\nexport function {prefix}1() {{ return {prefix}2() + {prefix}3(); }}\n"
+        ),
+    );
+    fixture.write(
+        &format!("{dir}/{prefix}2.js"),
+        &format!(
+            "import {{ {prefix}3 }} from './{prefix}3.js';\nexport function {prefix}2() {{ return {prefix}3(); }}\n"
+        ),
+    );
+    fixture.write(
+        &format!("{dir}/{prefix}3.js"),
+        &format!("export function {prefix}3() {{ return 3; }}\n"),
+    );
+}
+
+fn sizes(report: &blazingly_json::Value) -> Vec<(String, u64)> {
+    report["communities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["community_key"].as_str().unwrap().to_owned(),
+                item["nodes"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn list_communities_reports_an_uncoupled_file_as_isolated_not_as_a_community() {
+    let fixture = Fixture::new();
+    write_cluster(&fixture, "alpha", "a");
+    write_cluster(&fixture, "beta", "b");
+    fixture.write("lone/solo.js", "export function solo() { return 0; }\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "list_communities", json!({})).unwrap();
+    assert_eq!(
+        sizes(&report),
+        vec![("alpha".to_owned(), 3), ("beta".to_owned(), 3)],
+        "{report}"
+    );
+    assert_eq!(report["communities_total"], 2, "{report}");
+    assert_eq!(report["isolated"]["files"], 1, "{report}");
+    assert_eq!(
+        report["isolated"]["sample"],
+        json!(["lone/solo.js"]),
+        "{report}"
+    );
+    for (id, (key, size)) in sizes(&report).into_iter().enumerate() {
+        let one = tools::call(&mut engine, "get_community", json!({"community_id": id})).unwrap();
+        assert_eq!(one["community_key"], key.as_str(), "{one}");
+        let files = one["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node["kind"] == "file")
+            .count();
+        assert_eq!(files as u64, size, "{one}");
+    }
+}
+
+/// The old projection called every file with three neighbours in two
+/// directories a utility and gave it a community of its own, so a file that
+/// merely imports from three modules, and every module file it imports,
+/// became a one-file community.
+#[test]
+fn list_communities_does_not_split_a_file_off_for_what_it_imports() {
+    let fixture = Fixture::new();
+    write_cluster(&fixture, "alpha", "a");
+    write_cluster(&fixture, "beta", "b");
+    write_cluster(&fixture, "gamma", "g");
+    fixture.write(
+        "app/main.js",
+        "import { a1 } from '../alpha/a1.js';\nimport { b1 } from '../beta/b1.js';\nimport { g1 } from '../gamma/g1.js';\nexport function main() { return a1() + b1() + g1(); }\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "list_communities", json!({})).unwrap();
+    assert_eq!(
+        sizes(&report),
+        vec![
+            ("alpha".to_owned(), 4),
+            ("beta".to_owned(), 3),
+            ("gamma".to_owned(), 3)
+        ],
+        "{report}"
+    );
+    assert!(
+        report["communities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["kind"] == "subsystem"),
+        "{report}"
+    );
+    assert_eq!(report["isolated"]["files"], 0, "{report}");
+    let alpha = tools::call(&mut engine, "get_community", json!({"community_id": 0})).unwrap();
+    assert!(
+        alpha["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["label"] == "app/main.js"),
+        "{alpha}"
+    );
+}
+
 #[test]
 fn list_communities_is_stable_across_write_order() {
     let left_first = Fixture::new();
