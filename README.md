@@ -127,7 +127,7 @@ Use the default native engine:
 
 ```toml
 [dependencies]
-weavatrix-rust = "2.17.17"
+weavatrix-rust = "2.17.18"
 ```
 
 ```rust
@@ -162,7 +162,7 @@ standalone CLI:
 
 ```toml
 [dependencies]
-weavatrix-rust = { version = "2.17.17", default-features = false }
+weavatrix-rust = { version = "2.17.18", default-features = false }
 ```
 
 ## Where data is stored

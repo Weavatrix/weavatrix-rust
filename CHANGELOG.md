@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.17.18 - 2026-11-30
+
 - n8n_context now shows the selected node's own definition on a real n8n
   export. The fragment was the line of the node's `name` plus one line before
   and twelve after, but the editor writes `parameters` first and `id`, `name`,
