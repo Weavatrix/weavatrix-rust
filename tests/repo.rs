@@ -41,9 +41,13 @@ mod mermaid_flowcharts;
 mod scan_policy;
 #[path = "repo/slice_b/mod.rs"]
 mod slice_b;
+#[path = "repo/web3/call_sites.rs"]
+mod web3_call_sites;
 #[path = "repo/web3/consumers.rs"]
 mod web3_consumers;
 #[path = "repo/web3/integration.rs"]
 mod web3_integration;
+#[path = "repo/web3/trace.rs"]
+mod web3_trace;
 #[path = "repo/scan/worktree_line_endings.rs"]
 mod worktree_line_endings;

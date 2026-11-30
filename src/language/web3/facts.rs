@@ -153,8 +153,10 @@ pub(super) fn emit_consumers(
         facts.domains.push(domain(
             format!(
                 "web3.binding:{}",
+                // The import path was resolved textually; whether a file or an
+                // ABI member exists there is decided from the graph when read.
                 if occurrence.resolved {
-                    "matched_artifact"
+                    "import_resolved"
                 } else {
                     "unresolved"
                 }

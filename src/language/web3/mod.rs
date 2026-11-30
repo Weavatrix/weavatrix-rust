@@ -5,6 +5,8 @@
 mod abi;
 #[path = "extract/artifacts.rs"]
 mod artifacts;
+#[path = "extract/call_args.rs"]
+mod call_args;
 #[path = "extract/clients.rs"]
 mod clients;
 #[path = "extract/code_span.rs"]

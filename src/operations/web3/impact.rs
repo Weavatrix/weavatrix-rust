@@ -1,4 +1,4 @@
-use super::view;
+use super::{bounded, consumer::Index, view};
 use crate::engine::RepositoryState;
 use crate::language::web3::{
     AbiDocument, AbiMember, Completeness, MemberKind, Profile, compare_abi,
@@ -21,7 +21,11 @@ pub(super) fn impact(state: &RepositoryState, args: &Value) -> Result<Value, Str
         ],
     )?;
     let task = optional_str(args, "task")?.unwrap_or("change-event");
-    let max = bounded(optional_u64(args, "max_results")?.unwrap_or(50), 200)?;
+    let max = bounded(
+        "max_results",
+        optional_u64(args, "max_results")?.unwrap_or(50),
+        500,
+    )?;
     let baseline = optional_str(args, "baseline")?
         .or_else(|| optional_str(args, "path").ok().flatten())
         .ok_or_else(|| "web3_impact requires baseline and candidate artifact paths".to_owned())?;
@@ -60,28 +64,31 @@ fn document_changes(state: &RepositoryState, baseline: &str, candidate: &str) ->
             "consumers": [],
             "gaps": ["missing artifact is not an empty ABI"]
         })],
-        (Some(left), Some(right)) => compare_abi(&left, &right)
-            .into_iter()
-            .map(|change| {
-                let member = members_named(state, &change.member, &[baseline, candidate]);
-                let mut consumers = Vec::new();
-                for node in &member {
-                    consumers.extend(view::consumers_of(state, node.id.as_str()));
-                }
-                json!({
-                    "kind": change.kind,
-                    "member": change.member,
-                    "detail": change.detail,
-                    "topicSignatureUnchanged": change.topic_signature_unchanged,
-                    "silent_misdecode": change.silent_misdecode,
-                    "baseline": { "file": baseline },
-                    "candidate": { "file": candidate },
-                    "consumers": consumers,
-                    "deployment": "not_provided",
-                    "gaps": ["educational decoder examples are not witnesses for this change"]
+        (Some(left), Some(right)) => {
+            let rows = Index::build(state);
+            compare_abi(&left, &right)
+                .into_iter()
+                .map(|change| {
+                    let member = members_named(state, &change.member, &[baseline, candidate]);
+                    let mut consumers = Vec::new();
+                    for node in &member {
+                        consumers.extend(view::consumers_of(&rows, node.id.as_str()));
+                    }
+                    json!({
+                        "kind": change.kind,
+                        "member": change.member,
+                        "detail": change.detail,
+                        "topicSignatureUnchanged": change.topic_signature_unchanged,
+                        "silent_misdecode": change.silent_misdecode,
+                        "baseline": { "file": baseline },
+                        "candidate": { "file": candidate },
+                        "consumers": consumers,
+                        "deployment": "not_provided",
+                        "gaps": ["educational decoder examples are not witnesses for this change"]
+                    })
                 })
-            })
-            .collect(),
+                .collect()
+        }
     }
 }
 
@@ -175,11 +182,4 @@ fn prefixed(domains: &[String], prefix: &str) -> String {
         .iter()
         .find_map(|name| name.strip_prefix(prefix).map(str::to_owned))
         .unwrap_or_default()
-}
-
-fn bounded(value: u64, max: u64) -> Result<usize, String> {
-    if value == 0 || value > max {
-        return Err(format!("count must be between 1 and {max}"));
-    }
-    usize::try_from(value).map_err(|_| "count is too large".to_owned())
 }

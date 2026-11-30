@@ -368,8 +368,14 @@ runtime, gateway, or policy authority.
 
 - `web3_inventory`: supplied ABI JSON, solc/Foundry artifacts, and static
   viem/wagmi consumers.
-- `web3_trace`: walks the requested `depth` from the seed. A cut reports
-  truncation instead of pretending the walk finished.
+- `web3_trace`: walks breadth-first from the seed over proved bindings,
+  calls, imports, and a call site's enclosing function, to `depth` (default 8,
+  at most 32). A step's `hop` is its fewest edges from the seed, steps come
+  nearest first, and a file, repository, or package node never links two call
+  sites. `call_sites` gives each call site its own row with `file:line`
+  and its binding; an artifact is cited only when it exists in the
+  repository, otherwise `artifact_not_found` or `unresolved`. A cut
+  reports truncation instead of pretending the walk finished.
 - `web3_impact`: requires baseline and candidate artifact paths. A missing
   candidate is `missing_input`, not `MEMBER_REMOVED`. Consumers stay on
   the paired artifact files. Layout risk is a boolean, not an educational

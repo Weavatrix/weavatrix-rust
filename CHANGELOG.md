@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- web3_trace now walks breadth-first over real edges, lists every call site
+  as its own row, and cites only artifacts that exist. The walk was a stack
+  depth-first search, so a hop count was whatever route it met first (a node
+  two edges away could be reported at 3, and hops ran 8 then back to 5), and
+  it crossed file and repository container nodes, so one call site led to
+  every file in the repository and to the domain bookkeeping nodes each
+  symbol owns. It now follows `web3.binds` edges, calls, imports, and the
+  function enclosing a call site, nothing else: a step's `hop` is its fewest
+  edges from the label, steps come nearest first, each carries `via` and
+  `at` (`file:line`), and `call_sites` repeats every consumer reached with
+  `api`, `member_name`, `enclosing`, `binding`, and `artifact`. The
+  extractor took the next object literal after a call's name as that call's
+  argument, so in `writeContract(wallet, approval.request)` followed by
+  `writeContract(wallet, { ... })` the first call swallowed the second: one
+  row started on the first call's line and the real call site was gone. It
+  now reads only a top-level object-literal argument of the call itself, and
+  a call that passes a variable is listed as an unresolved call site. A
+  consumer whose import resolved textually to a file that is not in the
+  repository was labelled `matched_artifact`; the extractor now records only
+  `web3.binding:import_resolved`, and the binding is `matched_artifact` only
+  when a `web3.binds` edge proves it, otherwise `artifact_not_found`,
+  `member_not_found`, `ambiguous_member`, or `unresolved`, with `artifact`
+  null. The default `depth` is now 8 (it was 1 and described nowhere), the
+  schema and description state the 1 to 32 and 1 to 500 ranges, `max_nodes`
+  accepts up to 500 (the code capped it at 200), and a bound error names its
+  argument (`max_nodes must be between 1 and 500`, not `count`). web3_impact
+  accepts `max_results` up to the 500 its description gives, and
+  web3_context consumer rows carry the same `at`, `binding`, and `artifact`
+  fields.
 - list_communities and get_community no longer split most files into
   one-file communities. The subsystem view called any file with three
   coupled neighbours in two directories a shared utility and gave it a

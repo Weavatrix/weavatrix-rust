@@ -12,6 +12,20 @@ pub(super) fn domain_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "page.next_cursor (v1:<offset>)"
         })),
+        ("web3_trace", "depth") => Some(json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32,
+            "default": 8,
+            "description": "Most edges to walk from the label (default 8); a step's hop is its fewest edges"
+        })),
+        ("web3_trace", "max_nodes") => Some(json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 64,
+            "description": "Steps and call_sites per page (default 64)"
+        })),
         ("n8n_context" | "dify_context", "task") => Some(json!({
             "type": "string",
             "description": "Caller goal; echoed back, consumers are listed for every goal"

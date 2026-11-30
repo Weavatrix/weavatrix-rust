@@ -1,3 +1,4 @@
+use super::consumer::Index;
 use crate::engine::RepositoryState;
 use blazingly_json::{Value, json};
 use weavatrix_graph::Node;
@@ -39,34 +40,24 @@ pub(super) fn file_of(node: &Node) -> String {
 }
 
 #[must_use]
-pub(super) fn consumers_of(state: &RepositoryState, target: &str) -> Vec<Value> {
-    state
+pub(super) fn at(node: &Node) -> Option<String> {
+    node.span
+        .as_ref()
+        .map(|span| format!("{}:{}", span.file, span.start.line))
+}
+
+#[must_use]
+pub(super) fn consumers_of(index: &Index<'_>, target: &str) -> Vec<Value> {
+    index
+        .state()
         .graph()
         .edges()
         .iter()
         .filter(|edge| edge.target.as_str() == target && edge.kind.as_str() == "web3.binds")
-        .filter_map(|edge| {
-            let source = state.graph().node(edge.source.as_str())?;
-            Some(json!({
-                "id": source.id,
-                "label": source.label,
-                "kind": source.kind,
-                "file": file_of(source),
-                "binding": binding_status(state, source),
-                "span": source.span
-            }))
-        })
+        .filter_map(|edge| index.state().graph().node(edge.source.as_str()))
+        .map(|source| index.row(source))
         .collect()
 }
-
-#[must_use]
-pub(super) fn binding_status(state: &RepositoryState, node: &Node) -> String {
-    domain_names(state, node.id.as_str())
-        .into_iter()
-        .find_map(|name| name.strip_prefix("web3.binding:").map(str::to_owned))
-        .unwrap_or_else(|| "unresolved".to_owned())
-}
-
 #[must_use]
 pub(super) fn coverage(state: &RepositoryState) -> Value {
     let decode = state

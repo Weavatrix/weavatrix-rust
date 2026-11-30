@@ -1,4 +1,6 @@
+mod consumer;
 mod impact;
+mod trace;
 mod view;
 
 use crate::engine::RepositoryState;
@@ -10,7 +12,11 @@ use weavatrix_graph::Node;
 pub(super) fn inventory(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     reject_unknown_arguments("web3_inventory", args, &["path", "max_results"])?;
     let path = optional_str(args, "path")?;
-    let max = bounded(optional_u64(args, "max_results")?.unwrap_or(200), 500)?;
+    let max = bounded(
+        "max_results",
+        optional_u64(args, "max_results")?.unwrap_or(200),
+        500,
+    )?;
     let (artifacts, art_found) = take_nodes(state, "web3.artifact", path, max);
     let (events, event_found) = take_nodes(state, "web3.abi.event", path, max);
     let (functions, fn_found) = take_nodes(state, "web3.abi.function", path, max);
@@ -40,61 +46,7 @@ pub(super) fn inventory(state: &RepositoryState, args: &Value) -> Result<Value, 
 }
 
 pub(super) fn trace(state: &RepositoryState, args: &Value) -> Result<Value, String> {
-    reject_unknown_arguments(
-        "web3_trace",
-        args,
-        &["label", "depth", "max_nodes", "cursor"],
-    )?;
-    let label = arg_str(args, "label")?;
-    let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(1))
-        .map_err(|_| "depth is too large")?;
-    if depth == 0 || depth > 32 {
-        return Err("depth must be between 1 and 32".to_owned());
-    }
-    let max = bounded(optional_u64(args, "max_nodes")?.unwrap_or(64), 200)?;
-    let offset = domain_walk::page_offset_for(args, &state.snapshot().revision)?;
-    let index = match domain_walk::resolve_index(state, label)? {
-        Ok(index) => index,
-        Err(empty) => return Ok(empty),
-    };
-    let node = state.node(index)?;
-    let (steps, depth_cut) = walk_steps(state, node, depth);
-    let total = steps.len();
-    let end = offset.saturating_add(max).min(total);
-    let page = if offset > total {
-        Vec::new()
-    } else {
-        steps[offset..end].to_vec()
-    };
-    let mut reasons = Vec::new();
-    if depth_cut {
-        reasons.push("depth");
-    }
-    if end < total {
-        reasons.push("page");
-    }
-    Ok(json!({
-        "selected": { "id": node.id, "label": node.label, "kind": node.kind, "span": node.span },
-        "steps": page,
-        "page": {
-            "offset": offset,
-            "returned": page.len(),
-            "total": total,
-            "has_more": end < total,
-            "next_cursor": (end < total).then(|| format!("v1:{end}:{}", state.snapshot().revision))
-        },
-        "coverage": view::coverage(state),
-        "bounds": {
-            "truncated": !reasons.is_empty(),
-            "found": total,
-            "shown": page.len(),
-            "reasons": reasons,
-            "depth": depth,
-            "max_nodes": max,
-            "revision": state.snapshot().revision,
-            "runtime": false
-        }
-    }))
+    trace::trace(state, args)
 }
 
 pub(super) fn impact(state: &RepositoryState, args: &Value) -> Result<Value, String> {
@@ -105,14 +57,18 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
     reject_unknown_arguments("web3_context", args, &["label", "task", "max_related"])?;
     let label = arg_str(args, "label")?;
     let task = optional_str(args, "task")?.unwrap_or("change-event");
-    let max = bounded(optional_u64(args, "max_related")?.unwrap_or(24), 200)?;
+    let max = bounded(
+        "max_related",
+        optional_u64(args, "max_related")?.unwrap_or(24),
+        200,
+    )?;
     let index = match domain_walk::resolve_index(state, label)? {
         Ok(index) => index,
         Err(empty) => return Ok(empty),
     };
     let node = state.node(index)?;
     let domains = view::domain_names(state, node.id.as_str());
-    let all_consumers = view::consumers_of(state, node.id.as_str());
+    let all_consumers = view::consumers_of(&consumer::Index::build(state), node.id.as_str());
     let consumer_found = all_consumers.len();
     let consumers = all_consumers.into_iter().take(max).collect::<Vec<_>>();
     let domains_all = domains.len();
@@ -144,56 +100,6 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
             "runtime": false
         }
     }))
-}
-
-fn walk_steps(state: &RepositoryState, start: &Node, depth: usize) -> (Vec<Value>, bool) {
-    let mut steps = vec![json!({
-        "id": start.id,
-        "label": start.label,
-        "kind": start.kind,
-        "span": start.span,
-        "hop": 0
-    })];
-    let mut seen = std::collections::BTreeSet::from([start.id.as_str().to_owned()]);
-    let mut frontier = vec![(start.id.as_str().to_owned(), 0_usize)];
-    let mut depth_cut = false;
-    while let Some((id, hop)) = frontier.pop() {
-        if hop >= depth {
-            continue;
-        }
-        for edge in state.graph().edges() {
-            if edge.source.as_str() != id && edge.target.as_str() != id {
-                continue;
-            }
-            let other = if edge.source.as_str() == id {
-                edge.target.as_str()
-            } else {
-                edge.source.as_str()
-            };
-            if !seen.insert(other.to_owned()) {
-                continue;
-            }
-            if hop + 1 == depth {
-                depth_cut |= state.graph().edges().iter().any(|next| {
-                    (next.source.as_str() == other || next.target.as_str() == other)
-                        && next.source.as_str() != id
-                        && next.target.as_str() != id
-                });
-            }
-            if let Some(next) = state.graph().node(other) {
-                steps.push(json!({
-                    "id": next.id,
-                    "label": next.label,
-                    "kind": next.kind,
-                    "relation": edge.kind,
-                    "span": next.span,
-                    "hop": hop + 1
-                }));
-                frontier.push((other.to_owned(), hop + 1));
-            }
-        }
-    }
-    (steps, depth_cut)
 }
 
 fn take_nodes(
@@ -239,9 +145,9 @@ fn fragments(state: &RepositoryState, node: &Node) -> Vec<Value> {
     })]
 }
 
-fn bounded(value: u64, max: u64) -> Result<usize, String> {
+fn bounded(name: &str, value: u64, max: u64) -> Result<usize, String> {
     if value == 0 || value > max {
-        return Err(format!("count must be between 1 and {max}"));
+        return Err(format!("{name} must be between 1 and {max}"));
     }
-    usize::try_from(value).map_err(|_| "count is too large".to_owned())
+    usize::try_from(value).map_err(|_| format!("{name} is too large"))
 }

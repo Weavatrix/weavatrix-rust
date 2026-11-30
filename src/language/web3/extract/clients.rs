@@ -1,3 +1,4 @@
+use super::call_args::call_args;
 use super::code_span;
 use super::identity::resolve_import;
 use super::span::span_for;
@@ -37,43 +38,39 @@ pub(super) fn extract(path: &str, raw: &str, imports: &[ImportFact]) -> Vec<Cons
     }
     let mut occurrences = Vec::new();
     let mut search_from = 0_usize;
-    while let Some(rel) = next_api(raw, search_from, &code) {
-        let start = rel.0;
-        let api = rel.1;
-        let body = object_after(raw, start + api.len(), &code);
-        let Some((object, open, end)) = body else {
-            search_from = start + api.len();
-            continue;
-        };
-        if unknown_spread_overwrites(object, open, &code) {
+    while let Some((start, api)) = next_api(raw, search_from, &code) {
+        let call = call_args(raw, start + api.len(), &code);
+        let Some((object, open, end)) = call.object else {
+            // A call that passes a variable instead of an object literal is
+            // still a call site; its target is not statically known.
             occurrences.push(ConsumerOccurrence {
                 api: api.to_owned(),
-                member_name: literal_prop(object, "functionName", open, &code)
-                    .or_else(|| literal_prop(object, "eventName", open, &code)),
+                member_name: None,
                 member_kind: member_kind(api),
-                abi_local: ident_prop(object, "abi", open, &code),
+                abi_local: None,
                 import_path: None,
                 resolved: false,
-                span: span_for(path, raw, start, end),
+                span: span_for(path, raw, start, call.close),
                 ordinal: occurrences.len() + 1,
             });
-            search_from = end;
+            search_from = call.close.max(start + api.len());
             continue;
-        }
+        };
+        let spread = unknown_spread_overwrites(object, open, &code);
         let abi_local = ident_prop(object, "abi", open, &code);
         let import_path = abi_local
             .as_deref()
             .and_then(|local| import_target(imports, local))
-            .and_then(|spec| resolve_import(path, spec));
-        let resolved = import_path.is_some();
+            .and_then(|spec| resolve_import(path, spec))
+            .filter(|_| !spread);
         occurrences.push(ConsumerOccurrence {
             api: api.to_owned(),
             member_name: literal_prop(object, "functionName", open, &code)
                 .or_else(|| literal_prop(object, "eventName", open, &code)),
             member_kind: member_kind(api),
             abi_local,
+            resolved: import_path.is_some(),
             import_path,
-            resolved,
             span: span_for(path, raw, start, end),
             ordinal: occurrences.len() + 1,
         });
@@ -138,31 +135,6 @@ fn next_api(raw: &str, from: usize, code: &[bool]) -> Option<(usize, &'static st
 
 fn is_call(after: &str) -> bool {
     after.trim_start().starts_with('(')
-}
-
-fn object_after<'a>(raw: &'a str, from: usize, code: &[bool]) -> Option<(&'a str, usize, usize)> {
-    let rel = raw.get(from..)?.char_indices().find_map(|(index, ch)| {
-        (ch == '{' && code_span::at(code, from + index)).then_some(index)
-    })?;
-    let open = from + rel;
-    let mut depth = 0_i32;
-    for (index, ch) in raw[open..].char_indices() {
-        if !code_span::at(code, open + index) {
-            continue;
-        }
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    let end = open + index + 1;
-                    return Some((&raw[open..end], open, end));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn unknown_spread_overwrites(object: &str, open: usize, code: &[bool]) -> bool {
