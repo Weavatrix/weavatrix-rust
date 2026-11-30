@@ -16,6 +16,7 @@ mod nodes;
 mod redaction;
 
 pub(crate) use detect::{DEFAULT_FILE_BYTES, looks_promising};
+pub(crate) use redaction::looks_secret;
 
 use crate::language::FileFacts;
 use blazingly_json::Value;

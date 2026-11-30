@@ -30,6 +30,7 @@ pub(crate) use dify::secret_label as dify_secret_label;
 pub(crate) use mermaid::looks_promising as mermaid_looks_promising;
 pub(crate) use n8n::{
     DEFAULT_FILE_BYTES as N8N_DEFAULT_FILE_BYTES, looks_promising as n8n_looks_promising,
+    looks_secret as n8n_looks_secret,
 };
 pub(crate) use web3::{
     MAX_BUILD_INFO_BYTES as WEB3_MAX_BUILD_INFO_BYTES, admitted_size as web3_admitted_size,

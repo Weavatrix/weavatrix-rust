@@ -1,6 +1,8 @@
 //! `n8n_context` consumers, bounds, row identity and label resolution.
 
 mod fixtures;
+mod fragment_bounds;
+mod fragments;
 
 use crate::n8n_support::{dump, engine};
 use blazingly_json::{Value, json};

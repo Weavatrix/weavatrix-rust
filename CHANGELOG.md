@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- n8n_context now shows the selected node's own definition on a real n8n
+  export. The fragment was the line of the node's `name` plus one line before
+  and twelve after, but the editor writes `parameters` first and `id`, `name`,
+  `type` after it, so on a pretty-printed export the fragment began at `id`
+  and ran into the next node (a Code node's program and a Set node's
+  expressions were never shown, and the last node of the file showed the
+  connections), and on a minified export the one-line file came back whole,
+  without a bound. The node is now found by its enclosing braces, so the
+  fragment carries the object's real `start_line` and `end_line`, the same on
+  CRLF files, and the node's `id`, `name`, `type` and `type_version`. A Code
+  node adds `code`, its `jsCode` or `pythonCode` decoded line by line (first
+  30 and last 10 lines of a long program, with `total_lines`). A string over
+  160 characters is shortened inside its quotes and listed in `shortened`, so
+  the keys after it stay visible; a tall object keeps its first 30 and last 10
+  lines with an omitted-lines row, and a one-line object is cut only after a
+  whole value. A cut adds `fragment` to `bounds.reasons`. Secret values are
+  replaced by value rather than by whole line, so a node named `Get Token`
+  keeps its name. A workflow shows its top-level keys with nodes and
+  connections collapsed.
 - shortest_path now finds the paths that exist by default and says plainly
   when a bound, not absence, ended the search. `max_edges` defaulted to 4096
   examined edges, so on this repository's 31000-edge graph the real six-call

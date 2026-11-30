@@ -11,7 +11,7 @@ pub(super) fn skip_pointer(pointer: &str) -> bool {
 }
 
 #[must_use]
-pub(super) fn looks_secret(pointer: &str, text: &str) -> bool {
+pub(crate) fn looks_secret(pointer: &str, text: &str) -> bool {
     let haystack = pointer.to_ascii_lowercase();
     skip_pointer(pointer) || secret_key(&haystack) || url_with_userinfo(text)
 }

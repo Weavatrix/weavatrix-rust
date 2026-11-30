@@ -1,11 +1,10 @@
 //! `n8n_context`: dependencies, expression sites and consumers of one n8n
 //! node or workflow, each section bounded by `max_related`.
 
-use super::{related, view};
+use super::{fragment, related, view};
 use crate::engine::RepositoryState;
 use crate::operations::{arg_str, optional_str, optional_u64, reject_unknown_arguments};
 use blazingly_json::{Value, json};
-use weavatrix_graph::Node;
 
 pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     reject_unknown_arguments("n8n_context", args, &["label", "task", "max_related"])?;
@@ -42,7 +41,9 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
     let consumers = Section::bound(related::consumers(state, node).iter(), max_related);
     let unknown = gaps(&domains);
     let sections = [&dependencies, &expressions, &consumers];
-    let truncated = sections.iter().any(|section| section.cut());
+    let (fragments, fragment_cut) = fragment::selected(state, node);
+    let section_cut = sections.iter().any(|section| section.cut());
+    let truncated = section_cut || fragment_cut;
     let found = sections.iter().map(|section| section.found).sum::<usize>();
     let shown = sections
         .iter()
@@ -59,14 +60,14 @@ pub(super) fn context(state: &RepositoryState, args: &Value) -> Result<Value, St
         "dependencies": dependencies.rows,
         "expressions": expressions.rows,
         "consumers": consumers.rows,
-        "fragments": selected_fragments(state, node),
+        "fragments": fragments,
         "gaps": unknown,
         "coverage": view::coverage_from(state, node.span.as_ref().map(|span| span.file.as_str())),
         "bounds": {
             "truncated": truncated,
             "found": found,
             "shown": shown,
-            "reasons": if truncated { vec!["max_related"] } else { Vec::<&str>::new() },
+            "reasons": cut_reasons(section_cut, fragment_cut),
             "revision": state.snapshot().revision,
             "complete": !truncated && unknown.len() == 1,
             "runtime": false
@@ -112,54 +113,13 @@ fn gaps(domains: &[Value]) -> Vec<String> {
     unknown
 }
 
-fn selected_fragments(state: &RepositoryState, node: &Node) -> Vec<Value> {
-    if node.span.is_none() {
-        return Vec::new();
+fn cut_reasons(sections: bool, fragment: bool) -> Vec<&'static str> {
+    let mut reasons = Vec::new();
+    if sections {
+        reasons.push("max_related");
     }
-    let Ok(source) = crate::operations::source::read_source(
-        state,
-        &json!({
-            "label": node.id.as_str(),
-            "before": 1,
-            "after": 12
-        }),
-    ) else {
-        return Vec::new();
-    };
-    let lines = source["lines"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|line| {
-            let text = line["text"].as_str()?;
-            if looks_secret_line(text) {
-                return Some(json!({
-                    "line": line["line"],
-                    "text": "[redacted]"
-                }));
-            }
-            Some(line.clone())
-        })
-        .take(16)
-        .collect::<Vec<_>>();
-    if lines.is_empty() {
-        Vec::new()
-    } else {
-        vec![json!({
-            "path": source["path"],
-            "start_line": source["start_line"],
-            "lines": lines
-        })]
+    if fragment {
+        reasons.push("fragment");
     }
-}
-
-fn looks_secret_line(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.contains("password")
-        || lower.contains("token")
-        || lower.contains("secret")
-        || lower.contains("api_key")
-        || lower.contains("apikey")
-        || lower.contains("authorization")
-        || (lower.contains("://") && lower.contains('@'))
+    reasons
 }

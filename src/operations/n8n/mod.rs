@@ -1,5 +1,8 @@
-﻿mod context;
+mod context;
+mod extent;
+mod fragment;
 mod related;
+mod render;
 mod view;
 mod walk;
 

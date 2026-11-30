@@ -320,7 +320,13 @@ They are not MCP tools. The engine does not call an embedding service.
   and `calls_workflow` walks with a 100-node page and cursor.
 - `n8n_context`: selected node or workflow dependencies, expressions,
   consumers (including Execute Workflow callers in other workflows), and
-  explicit runtime gaps.
+  explicit runtime gaps. `fragments` holds the node's own JSON object from the
+  export, found by its enclosing braces (n8n writes `parameters` before
+  `id`, `name` and `type`), with its real `start_line`/`end_line`; a Code
+  node adds its program decoded line by line, and a workflow shows its
+  top-level keys with nodes and connections collapsed. A string over 160
+  characters is shortened inside its quotes (`shortened`), a tall object keeps its first 30
+  and last 10 lines, and secret values are `[redacted]`.
 
 n8n is recognized after JSON parse. Same display names in different workflow
 files stay distinct. Missing subworkflows are reported as not provided.
