@@ -110,6 +110,18 @@ fn report_bound(tool: &str, name: &str) -> Option<Value> {
             "default": 500,
             "description": "Members shown, 1 to 2000 (another value is an error). Passing it also slims each member to 4 targets, 8 dependencies and 4 modules; the applied cap is echoed as max_members"
         })),
+        ("shortest_path", "max_hops") => Some(json!({
+            "type": "integer",
+            "minimum": 0,
+            "default": 8,
+            "description": "Longest path followed, in hops (0 follows none). A search that stops here says MAX_HOPS in stop_reason and stop_detail"
+        })),
+        ("shortest_path", "max_edges") => Some(json!({
+            "type": "integer",
+            "minimum": 1,
+            "default": 1_000_000,
+            "description": "Most edges the search may examine, kept or not (0 is an error); an undirected walk sees each edge from both ends. A search that stops here says MAX_EDGES in stop_reason and stop_detail, with edges_examined"
+        })),
         ("verify_architecture", "max_results") => Some(json!({
             "type": "integer",
             "minimum": 0,

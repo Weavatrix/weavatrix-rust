@@ -38,9 +38,12 @@ schemas are authoritative.
   counts the seeds. Each edge is source, target, kind, and, when present,
   coupling and the call line.
 - `god_nodes`, `shortest_path`: connectivity review and typed paths with
-  per-hop witnesses. `max_hops` and `max_edges` bound the search. `path_kind`
-  selects calls, dependency, or documentation hops. Mixed hops are not an
-  execution chain.
+  per-hop witnesses. `max_hops` (default 8) and `max_edges` (default
+  1000000, at least 1) bound the search; `edges_examined` counts what it
+  looked at. A search a bound ended says so in `stop_reason` (MAX_EDGES or
+  MAX_HOPS) and `stop_detail` names the parameter to raise, so found false
+  is then not evidence of no path. `path_kind` selects calls, dependency, or
+  documentation hops. Mixed hops are not an execution chain.
 - `get_community`, `list_communities`, `module_map`: deterministic
   territories. Communities default to a derived subsystem projection;
   `view=connectivity` is the older weak-component grouping. Algorithm

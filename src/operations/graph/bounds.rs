@@ -115,6 +115,46 @@ pub(super) fn path_stop_reason(found: bool, hops: bool, work: bool) -> &'static 
     }
 }
 
+/// What ended a path search that found no path, and the bounds it ran under.
+pub(super) struct PathStop {
+    pub hops: bool,
+    pub work: bool,
+    pub max_hops: usize,
+    pub max_edges: usize,
+    pub examined: usize,
+}
+
+/// Plain words for a search that found no path: either the graph holds none
+/// for these relations and direction, or a bound ended the search and the
+/// caller can raise it.
+pub(super) fn path_detail(stop: &PathStop) -> String {
+    let mut parts = Vec::new();
+    if stop.work {
+        parts.push(format!(
+            "The search stopped at max_edges {} after examining {} edges, before it reached the target or ran out of edges to follow, so a path may exist. Raise max_edges (try {}) and repeat.",
+            stop.max_edges,
+            stop.examined,
+            stop.max_edges.saturating_mul(8)
+        ));
+    }
+    if stop.hops {
+        parts.push(format!(
+            "The search stopped at max_hops {}: a node {} hops from the source still had an edge it did not follow, so a longer path may exist. Raise max_hops (try {}) and repeat.",
+            stop.max_hops,
+            stop.max_hops,
+            stop.max_hops.saturating_mul(2).max(1)
+        ));
+    }
+    if parts.is_empty() {
+        return format!(
+            "No path exists: the search followed every edge reachable from the source ({} examined) for these relations and direction without reaching the target.",
+            stop.examined
+        );
+    }
+    parts.push("This is not evidence that no path exists.".to_owned());
+    parts.join(" ")
+}
+
 /// The bounds that cut a path search, as they are named in `limits`.
 pub(super) fn path_cuts(hops: bool, work: bool) -> Vec<&'static str> {
     [(hops, "max_hops"), (work, "max_edges")]

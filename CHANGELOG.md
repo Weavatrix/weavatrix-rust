@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- shortest_path now finds the paths that exist by default and says plainly
+  when a bound, not absence, ended the search. `max_edges` defaulted to 4096
+  examined edges, so on this repository's 31000-edge graph the real six-call
+  chain from `tool` in `src/main.rs` to `adjacent` in `walk.rs` and the
+  three-import chain from `src/main.rs` to `src/operations/graph/walk.rs`
+  answered found false (MAX_EDGES) until `max_edges` was raised past 8000.
+  The default is now 1000000, enough to cover the whole graph of a repository
+  with several hundred thousand edges (a search is linear in the graph), and
+  `max_edges` is declared in the schema with its default and minimum (the
+  schema had called it a plain integer from 0, while 0 is an error). Every
+  answer carries `edges_examined`, and a search that found no path carries
+  `stop_detail`: a cut by `max_edges` or `max_hops` names the bound, what was
+  examined, and the parameter to raise, and says it is not evidence of no
+  path; a complete search says no path exists for these relations and
+  direction. A search is no longer reported as cut by `max_edges` when it
+  examined exactly that many edges and ran out of edges, or by `max_hops`
+  when the nodes at the hop limit had no edge left to follow.
+
 - web3_trace now walks breadth-first over real edges, lists every call site
   as its own row, and cites only artifacts that exist. The walk was a stack
   depth-first search, so a hop count was whatever route it met first (a node

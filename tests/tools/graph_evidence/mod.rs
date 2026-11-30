@@ -5,6 +5,7 @@ mod bounds_git;
 mod bounds_inventory;
 mod communities;
 mod completeness_flags;
+mod path_limits;
 mod paths;
 
 use crate::language_fixture::Fixture;
