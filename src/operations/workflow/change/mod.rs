@@ -62,7 +62,7 @@ pub(super) fn analyze(
     } else {
         "unavailable"
     };
-    let test_plan = plan.map(|bounds| selection::build(candidate, &scope, bounds));
+    let test_plan = plan.map(|bounds| selection::build(state, candidate, &scope, bounds));
     let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(2)).unwrap_or(2);
     let max = usize::try_from(optional_u64(args, "max_nodes")?.unwrap_or(40)).unwrap_or(40);
     let (impacts, witnesses, walk_partial) = walk::walk_seeds(

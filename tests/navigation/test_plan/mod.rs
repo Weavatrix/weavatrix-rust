@@ -1,5 +1,7 @@
 #![cfg(feature = "git")]
 
+mod dispatch;
+
 use crate::{language_fixture::Fixture, support::GitFixture};
 use blazingly_json::json;
 use weavatrix_rust::{Weavatrix, tools};

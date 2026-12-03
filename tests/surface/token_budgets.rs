@@ -81,10 +81,10 @@ fn search_code_reports_budget_truncation_honestly() {
 }
 
 /// The operations that trim their answer to `token_budget`, per compiled
-/// capability. Two of them answer from Git, so the list follows both features.
+/// capability. Git readers and source search depend on their features.
 ///
-/// Pinned on both sides: the catalog must offer the argument to exactly these,
-/// and every other operation must refuse it. Drift in either direction is the
+/// Pinned on both sides: the catalog must offer the argument to exactly these.
+/// Drift in either direction is the
 /// defect this list exists to catch - a schema that promises a bound the code
 /// does not apply.
 fn honoured() -> Vec<&'static str> {
@@ -94,6 +94,7 @@ fn honoured() -> Vec<&'static str> {
         "context_bundle",
         "query_graph",
         "read_source",
+        "trace_endpoint",
     ];
     if cfg!(feature = "git") {
         names.extend(["git_history", "git_read_blob", "graph_diff"]);

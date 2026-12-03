@@ -114,6 +114,11 @@ schemas are authoritative.
   when the answer cuts either suite list.
   Use `detail: "plan"` for changed suites and callers of changed declarations.
   The plan defaults to five tests and shows changes without a static witness.
+  Rust and JavaScript/TypeScript dispatch on a string parameter can follow
+  positional forwarding and prove the matching key at a specific call site.
+  An indexed string option with a literal default can be proved from the
+  argument's object fields. `dispatch` gives each key's source location.
+  Unresolved keys are reported in `limits`.
   The default `detail: "candidates"` keeps the wider file-based candidates.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`, `trace_endpoint`,

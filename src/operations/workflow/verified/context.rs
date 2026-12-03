@@ -26,9 +26,10 @@ pub(super) fn build_context(
         retrieve_change_context(state, task, files, impact, args)?
     };
     let edit_total = seeds.len();
-    let edit_contexts = if phase == "plan" || optional_str(args, "detail")? == Some("full") {
+    let full = optional_str(args, "detail")? == Some("full");
+    let edit_contexts = if phase == "plan" || full {
         let edit_seeds = seeds.iter().copied().take(4).collect::<Vec<_>>();
-        edit_contexts(state, &edit_seeds)?
+        edit_contexts(state, &edit_seeds, if full { 2 } else { 0 })?
     } else {
         Vec::new()
     };
@@ -41,7 +42,11 @@ pub(super) fn build_context(
     })
 }
 
-fn edit_contexts(state: &RepositoryState, seeds: &[NodeIndex]) -> Result<Vec<Value>, String> {
+fn edit_contexts(
+    state: &RepositoryState,
+    seeds: &[NodeIndex],
+    context_lines: u64,
+) -> Result<Vec<Value>, String> {
     seeds
         .iter()
         .filter_map(|seed| state.graph().node_at(*seed))
@@ -53,7 +58,7 @@ fn edit_contexts(state: &RepositoryState, seeds: &[NodeIndex]) -> Result<Vec<Val
                     "label": node.id.as_str(),
                     "max_related": 0,
                     "max_references": 8,
-                    "context_lines": 2
+                    "context_lines": context_lines
                 }),
             )
             .map(|evidence| {

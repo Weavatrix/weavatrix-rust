@@ -1,14 +1,17 @@
 //! Test plans use the same revision graphs and declaration diff as impact.
 
+mod dispatch;
+mod walk;
+
 use super::{
     Scope, load_scope,
     symbols::{ChangeKind, SymbolChange},
 };
 use crate::engine::RepositoryState;
-use crate::operations::{health::is_test_suite, node_path, optional_u64};
+use crate::operations::{health::is_test_suite, optional_u64};
 use blazingly_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use weavatrix_graph::{AttributeValue, EdgeKind, Graph, Node, NodeIndex};
+use std::collections::{BTreeMap, BTreeSet};
+use weavatrix_graph::{AttributeValue, Graph, Node};
 
 const MAX_SYMBOLS: usize = 64;
 const GAP_ROWS: usize = 5;
@@ -55,6 +58,7 @@ pub(in crate::operations::workflow) fn plan_only(
     let bounds = PlanBounds::from_args(args)?;
     let scope = load_scope(state, args)?;
     Ok(build(
+        state,
         scope.head.as_ref().unwrap_or(state.graph()),
         &scope,
         bounds,
@@ -71,9 +75,15 @@ struct Witness {
     symbol: Value,
     chain: Vec<String>,
     historical: bool,
+    dispatch: Vec<dispatch::Proof>,
 }
 
-pub(super) fn build(candidate: &Graph, scope: &Scope, bounds: PlanBounds) -> Value {
+pub(super) fn build(
+    state: &RepositoryState,
+    candidate: &Graph,
+    scope: &Scope,
+    bounds: PlanBounds,
+) -> Value {
     // Never present worktree calls as evidence for a requested but missing head.
     if scope.head_ref != "WORKTREE" && scope.head.is_none() {
         return json!({"status": "INCOMPLETE", "reason": "candidate_revision_unavailable", "tests": [], "candidate": scope.head_ref});
@@ -96,6 +106,8 @@ pub(super) fn build(candidate: &Graph, scope: &Scope, bounds: PlanBounds) -> Val
     let mut gaps = Vec::new();
     let mut gaps_total = 0;
     let mut limits = BTreeSet::new();
+    let mut current = dispatch::Evidence::new(state, &scope.head_ref);
+    let mut baseline = dispatch::Evidence::new(state, &scope.base_ref);
     for (index, seed) in seeds.enumerate() {
         let graph = if seed.use_baseline {
             scope.baseline.as_ref()
@@ -122,7 +134,20 @@ pub(super) fn build(candidate: &Graph, scope: &Scope, bounds: PlanBounds) -> Val
         let witnessed = index < MAX_SYMBOLS
             && !seed.coarse
             && graph.is_some_and(|graph| {
-                walk(graph, seed, bounds, &live_files, &mut suites, &mut limits)
+                let evidence = if seed.use_baseline {
+                    &mut baseline
+                } else {
+                    &mut current
+                };
+                walk::witnesses(
+                    graph,
+                    seed,
+                    bounds,
+                    &live_files,
+                    &mut suites,
+                    &mut limits,
+                    evidence,
+                )
             });
         if !witnessed {
             gaps_total += 1;
@@ -131,6 +156,17 @@ pub(super) fn build(candidate: &Graph, scope: &Scope, bounds: PlanBounds) -> Val
             }
         }
     }
+    render(scope, bounds, suites, &gaps, gaps_total, limits)
+}
+
+fn render(
+    scope: &Scope,
+    bounds: PlanBounds,
+    suites: BTreeMap<&str, Suite>,
+    gaps: &[Value],
+    gaps_total: usize,
+    mut limits: BTreeSet<&'static str>,
+) -> Value {
     let mut ranked = suites.into_iter().collect::<Vec<_>>();
     ranked.sort_by_key(|(path, suite)| {
         (
@@ -163,84 +199,6 @@ pub(super) fn build(candidate: &Graph, scope: &Scope, bounds: PlanBounds) -> Val
     })
 }
 
-fn walk<'a>(
-    graph: &'a Graph,
-    seed: &SymbolChange,
-    bounds: PlanBounds,
-    live_files: &BTreeSet<&str>,
-    suites: &mut BTreeMap<&'a str, Suite>,
-    limits: &mut BTreeSet<&'static str>,
-) -> bool {
-    let Some(start) = graph.node_index(&seed.id) else {
-        return false;
-    };
-    let mut queue = VecDeque::from([(start, 0)]);
-    let mut parents = BTreeMap::from([(start, start)]);
-    let mut witnessed = false;
-    while let Some((index, depth)) = queue.pop_front() {
-        let Some(node) = graph.node_at(index) else {
-            continue;
-        };
-        if depth > 0
-            && let Some(file) = node_path(node)
-            && (is_test_suite(file) || is_test_only(node))
-            && live_files.contains(file)
-        {
-            let suite = suites.entry(file).or_default();
-            if suite
-                .witness
-                .as_ref()
-                .is_none_or(|w| depth + 1 < w.chain.len())
-            {
-                suite.witness = Some(Witness {
-                    symbol: summary(seed, Some(graph)),
-                    chain: chain(graph, index, start, &parents),
-                    historical: seed.use_baseline,
-                });
-            }
-            witnessed = true;
-            continue;
-        }
-        for edge in graph
-            .incoming_at(index)
-            .filter(|edge| edge.kind == EdgeKind::Calls)
-        {
-            let Some(caller) = graph.node_index(edge.source.as_str()) else {
-                continue;
-            };
-            if parents.contains_key(&caller) {
-                continue;
-            }
-            if depth == bounds.depth {
-                limits.insert("depth");
-            } else if parents.len() >= bounds.max_nodes {
-                limits.insert("max_nodes");
-            } else {
-                parents.insert(caller, index);
-                queue.push_back((caller, depth + 1));
-            }
-        }
-    }
-    witnessed
-}
-
-fn chain(
-    graph: &Graph,
-    mut at: NodeIndex,
-    start: NodeIndex,
-    parents: &BTreeMap<NodeIndex, NodeIndex>,
-) -> Vec<String> {
-    let mut names = Vec::new();
-    while let Some(node) = graph.node_at(at) {
-        names.push(node.label.clone());
-        if at == start {
-            break;
-        }
-        at = parents[&at];
-    }
-    names
-}
-
 fn summary(seed: &SymbolChange, graph: Option<&Graph>) -> Value {
     let line = graph
         .and_then(|graph| graph.node(&seed.id))
@@ -260,8 +218,14 @@ fn row(path: &str, suite: &Suite) -> Value {
         "symbol_call_path"
     };
     if let Some(witness) = &suite.witness {
-        json!({"path": path, "reason": kind, "via": witness.chain, "change": witness.symbol,
-            "side": if witness.historical { "baseline" } else { "candidate" }})
+        let mut row = json!({"path": path, "reason": kind, "via": witness.chain, "change": witness.symbol,
+            "side": if witness.historical { "baseline" } else { "candidate" }});
+        if !witness.dispatch.is_empty()
+            && let Some(fields) = row.as_object_mut()
+        {
+            fields.insert("dispatch".to_owned(), json!(witness.dispatch));
+        }
+        row
     } else {
         json!({"path": path, "reason": kind})
     }

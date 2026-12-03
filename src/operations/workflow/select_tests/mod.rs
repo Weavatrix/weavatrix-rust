@@ -41,9 +41,11 @@ pub(in crate::operations) fn select_tests(
         ],
     )?;
     crate::operations::require_graph_precision(args)?;
-    match optional_str(args, "detail")?.unwrap_or("candidates") {
+    match args["detail"].as_str().unwrap_or("candidates") {
         "plan" => return change::plan_only(state, args),
-        "candidates" => {}
+        "candidates" => {
+            let _ = optional_str(args, "detail")?;
+        }
         _ => return Err("detail must be candidates or plan".to_owned()),
     }
     // A base written `A..B` is base `A` with head_ref `B`.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 2.17.22 - 2026-12-03
+
+- Test plans verify the argument at a dispatcher call site and follow it
+  through forwarding parameters. They show the source position of the key
+  and report dispatch they cannot resolve. `verified_change` uses the same plan.
+
 ## 2.17.21 - 2026-12-03
 
 - Add a compact `select_tests` plan with revision-bound static call paths
