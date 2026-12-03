@@ -81,3 +81,51 @@ fn method_entries_bind_their_own_callbacks_and_share_the_binding_with_api_trace(
         assert_eq!(api["matches_total"], 1, "{api}");
     }
 }
+
+#[test]
+fn bun_inventory_retains_aliases_and_shorthand_registrations() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "app.js",
+        "function primary() {}\nfunction alias() {}\nfunction ready() {}\n\
+         const unrelated = {'/decoy': ready};\n\
+         const buildRoutes = () => ({\n\
+           '/items': { GET: primary },\n\
+           '/items/': { GET: alias },\n\
+           '/ready': ready,\n\
+           '/disabled': false,\n\
+         });\n\
+         Bun.serve({routes: buildRoutes()});\n\
+         Bun.serve({routes: {'/live': () => new Response('ok')}});\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = weavatrix_rust::tools::call(&mut engine, "list_endpoints", json!({})).unwrap();
+    assert_eq!(report["endpoints_total"], 4, "{report}");
+    for (path, method, handler) in [
+        ("/items", "GET", "primary"),
+        ("/items/", "GET", "alias"),
+        ("/ready", "ANY", "ready"),
+    ] {
+        let result = trace(&mut engine, json!({"path": path, "method": method}));
+        assert_eq!(
+            result["handler"]["resolution"], "route_table_binding",
+            "{result}"
+        );
+        assert!(labels(&result).contains(&handler), "{result}");
+    }
+
+    #[cfg(feature = "search")]
+    {
+        let client = Fixture::new();
+        client.write("web.js", "fetch('/items');\nfetch('/items/?limit=1');\n");
+        let api = weavatrix_rust::tools::call(
+            &mut engine,
+            "trace_api_contract",
+            json!({"backend": fixture.root, "clients": [client.root], "transport": "http", "path": "/items/"}),
+        )
+        .unwrap();
+        assert_eq!(api["matches_total"], 1, "{api}");
+        assert!(api.to_string().contains("/items/"), "{api}");
+        assert!(!api.to_string().contains("fetch('/items');"), "{api}");
+    }
+}

@@ -54,7 +54,7 @@ pub(super) fn select<'graph>(
             HttpEndpoint {
                 node,
                 method: label_method.to_owned(),
-                route: normalize_route(route),
+                route: route.to_owned(),
             },
             files,
         ));
@@ -152,7 +152,7 @@ fn visible_file(backend: &RepositoryState, id: &str, args: &Value) -> Option<Str
 }
 
 pub(super) fn normalize_route(route: &str) -> String {
-    let trimmed = route.trim().trim_end_matches('/');
+    let trimmed = route.trim();
     if trimmed.is_empty() {
         "/".to_owned()
     } else if trimmed.starts_with('/') {

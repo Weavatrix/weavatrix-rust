@@ -9,6 +9,8 @@ use std::ops::Range;
 use weavatrix_graph::EdgeKind;
 use weavatrix_parse::{DeclarationKind, Facts, Reference, ReferenceKind, Span, TokenKind};
 
+mod shorthand;
+
 pub(in crate::language::tokenized) struct RouteSyntax<'source> {
     cursor: Cursor<'source>,
     lines: Lines<'source>,
@@ -119,6 +121,11 @@ impl<'source> RouteSyntax<'source> {
             return None;
         }
         let value = first_value(cursor, verb + 2, close);
+        Some(self.binding(value, reference.span, path))
+    }
+
+    fn binding(&self, value: Range<usize>, registration: Span, path: &str) -> RouteHandlerFact {
+        let cursor = &self.cursor;
         let binding = self.wrapper_argument(&value).unwrap_or(value);
         let handler = self.name(&binding).map(|(receiver, token)| ReferenceFact {
             name: cursor.text_at(token).to_owned(),
@@ -133,10 +140,10 @@ impl<'source> RouteSyntax<'source> {
             ),
             owner: None,
         });
-        Some(RouteHandlerFact {
-            registration: super::super::kinds::span(&reference.span, path),
+        RouteHandlerFact {
+            registration: super::super::kinds::span(&registration, path),
             handler,
-        })
+        }
     }
 
     fn name(&self, value: &Range<usize>) -> Option<(Option<&str>, usize)> {

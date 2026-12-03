@@ -63,7 +63,8 @@ pub(super) fn match_route(url: &ClientUrl, route: &str) -> Option<UrlMatch> {
         }
     }
     let parameter = expected.iter().any(|segment| is_parameter(segment));
-    (url.segments.len() == expected.len()).then_some(if parameter {
+    let slash_matches = route == "/" || !route.ends_with('/') || url.trailing_slash;
+    (slash_matches && url.segments.len() == expected.len()).then_some(if parameter {
         UrlMatch::TemplateParam
     } else if url.base_prefix {
         UrlMatch::TemplatePrefix

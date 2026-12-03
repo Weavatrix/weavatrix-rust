@@ -113,8 +113,7 @@ pub(in crate::operations) fn hot_paths(
 }
 
 /// Measured extent and token-level complexity for every candidate, one read
-/// and one tokenize per source file. Parsers that only report the
-/// declaration line still get the true body measured from source.
+/// and one tokenize per source file. Prefer parser extents where available.
 fn file_complexities(
     state: &RepositoryState,
     candidates: &[(usize, &weavatrix_graph::Node)],
@@ -146,21 +145,33 @@ fn file_complexities(
             let Some(span) = node.span.as_ref() else {
                 continue;
             };
-            let extent = crate::operations::architecture::source_metrics::function_lines(
-                &text,
-                span.start.line,
-                node.language.as_deref(),
-            );
-            let end = span.end.line.max(
-                span.start
-                    .line
-                    .saturating_add(u32::try_from(extent.saturating_sub(1)).unwrap_or(u32::MAX)),
-            );
+            let exact = span.end.line > span.start.line
+                || matches!(node.language.as_deref(), Some("javascript" | "typescript"));
+            let extent = if exact {
+                u64::from(span.end.line.saturating_sub(span.start.line)) + 1
+            } else {
+                crate::operations::architecture::source_metrics::function_lines(
+                    &text,
+                    span.start.line,
+                    node.language.as_deref(),
+                )
+            };
+            let end = span
+                .start
+                .line
+                .saturating_add(u32::try_from(extent.saturating_sub(1)).unwrap_or(u32::MAX));
             let python = node.language.as_deref() == Some("python");
             let measured = if python {
                 python_complexity(&text, span.start.line, end)
             } else {
-                token_complexity(&tokens, &text, span.start.line, end)
+                let start_column = if exact { span.start.column } else { 0 };
+                let end_column = if exact { span.end.column } else { u32::MAX };
+                let first = tokens.partition_point(|token| {
+                    (token.line, token.column) < (span.start.line, start_column)
+                });
+                let last =
+                    tokens.partition_point(|token| (token.line, token.column) < (end, end_column));
+                token_complexity(&tokens[first..last.max(first)], &text)
             };
             result.insert(slot, (extent, measured));
         }
@@ -173,16 +184,13 @@ const BRANCH_KEYWORDS: &[&str] = &[
 ];
 const LOOP_KEYWORDS: &[&str] = &["for", "while", "loop"];
 
-fn token_complexity(tokens: &[Token], text: &str, start: u32, end: u32) -> Complexity {
+fn token_complexity(tokens: &[Token], text: &str) -> Complexity {
     let mut complexity = Complexity::default();
     let mut depth = 0_u64;
     let mut loop_stack = Vec::<u64>::new();
     let mut pending_loop = false;
     let mut previous = "";
     for token in tokens {
-        if token.line < start || token.line > end {
-            continue;
-        }
         let word = token.text(text);
         if BRANCH_KEYWORDS.contains(&word) {
             complexity.cyclomatic += 1;

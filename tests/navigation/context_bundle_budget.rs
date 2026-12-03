@@ -50,6 +50,11 @@ fn a_budgeted_bundle_keeps_the_target_source_and_trims_the_periphery() {
         neighbors.len() as u64,
         "pagination must describe the trimmed array, not the pre-trim one: {report}"
     );
+    assert_eq!(
+        report["related_source"].as_array().unwrap().len(),
+        report["related_categories"].as_array().unwrap().len(),
+        "trimmed excerpts and their metadata must stay aligned: {report}"
+    );
 }
 
 /// A budget below the target symbol itself is an explicit caller error, not a
@@ -156,5 +161,20 @@ fn related_source_keeps_a_callee_when_callers_dominate() {
         unique.len(),
         ids.len(),
         "one symbol must appear once even if several edges point at it: {ids:?}"
+    );
+
+    let focused = tools::call(
+        &mut engine,
+        "context_bundle",
+        json!({"label": "hub", "intent": "callees", "max_related": 1, "token_budget": 650}),
+    )
+    .unwrap();
+    assert_eq!(
+        focused["related_categories"][0]["category"], "callee",
+        "{focused}"
+    );
+    assert_eq!(
+        focused["related_source"][0]["path"], "src/helper.js",
+        "{focused}"
     );
 }

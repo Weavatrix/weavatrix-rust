@@ -55,6 +55,7 @@ pub(super) fn convert(
     let class_route_prefixes = class_route_prefixes(facts);
     if let Some(routes) = routes {
         converted.script_default_members = routes.default_members();
+        routes.add_shorthand_routes(path, &mut converted);
     }
 
     convert_symbols(facts, path, routes, &mut converted);
@@ -79,6 +80,12 @@ pub(super) fn convert(
         if converted.domains.len() > previous_domains
             && let Some(route) = routes.and_then(|routes| routes.entry(reference, path))
         {
+            let name = &mut converted.domains[previous_domains].name;
+            if let Some((method, _)) = name.split_once(' ')
+                && let Some(argument) = reference.string_arguments.first()
+            {
+                *name = format!("{method} {argument}");
+            }
             converted.route_handlers.push(route);
         }
         converted.references.push(ReferenceFact {

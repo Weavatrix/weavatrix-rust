@@ -23,6 +23,7 @@ pub(super) enum Segment {
 pub(super) struct ClientUrl {
     pub(super) base_prefix: bool,
     pub(super) segments: Vec<Segment>,
+    pub(super) trailing_slash: bool,
 }
 
 /// Every URL candidate one call's arguments hold, each with the lines its
@@ -209,10 +210,18 @@ fn build(base_prefix: bool, path: Vec<Part>) -> ClientUrl {
     let mut segments = Vec::new();
     let mut text = String::new();
     let mut dynamic = false;
+    let mut trailing_slash = false;
     'parts: for part in path {
         match part {
-            Part::Dynamic => dynamic = true,
+            Part::Dynamic => {
+                dynamic = true;
+                trailing_slash = false;
+            }
             Part::Text(value) => {
+                let path = value.split(['?', '#']).next().unwrap_or_default();
+                if !path.is_empty() {
+                    trailing_slash = path.ends_with('/');
+                }
                 for (index, piece) in value.split('/').enumerate() {
                     if index > 0 {
                         finish(&mut segments, &mut text, &mut dynamic);
@@ -230,6 +239,7 @@ fn build(base_prefix: bool, path: Vec<Part>) -> ClientUrl {
     ClientUrl {
         base_prefix,
         segments,
+        trailing_slash,
     }
 }
 

@@ -158,8 +158,8 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
         let Some(node) = state.graph().node(&pick.other_id) else {
             continue;
         };
-        if node.span.is_some()
-            && let Ok(source) = node_excerpt(state, node.id.as_str(), 2, 4)
+        if let Some(span) = node.span.as_ref()
+            && let Ok(source) = read::related_excerpt(state, span)
         {
             sources.push(source);
             categories.push(json!({
@@ -178,10 +178,11 @@ pub fn context(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     });
     // The target node and its own source are never trimmed: a bundle that
     // drops its subject to keep its periphery answers the wrong question.
-    super::token_budget::fit(
+    super::token_budget::fit_with_companion(
         &mut report,
         budget,
         &["/inspection/relationships/neighbors", "/related_source"],
+        Some(("/related_source", "/related_categories")),
     );
     if let Some(budget) = budget {
         let estimated = super::token_budget::estimate(&report);

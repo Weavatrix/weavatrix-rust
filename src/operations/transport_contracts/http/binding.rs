@@ -79,10 +79,11 @@ pub(super) fn bind(
     } else {
         accepting
     };
-    let best = pool.iter().map(|(route, _)| specificity(route)).min();
+    let preference = |route: &str| (specificity(route), !route.ends_with('/'));
+    let best = pool.iter().map(|(route, _)| preference(route)).min();
     let mut targets = Vec::new();
     for (route, url_match) in &pool {
-        if best.as_ref() != Some(&specificity(route)) {
+        if best.as_ref() != Some(&preference(route)) {
             continue;
         }
         for position in members(route) {

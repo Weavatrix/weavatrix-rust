@@ -171,13 +171,24 @@ fn reserve(budget: usize) -> usize {
 /// and unannotated. The receipt is re-measured on the final answer by
 /// [`finalize`], so `estimated_tokens` and `fit` describe what is sent.
 pub(crate) fn fit(report: &mut Value, budget: Option<usize>, pointers: &[&str]) {
+    fit_with_companion(report, budget, pointers, None);
+}
+
+/// Trims a companion array in lockstep with the array it describes.
+pub(crate) fn fit_with_companion(
+    report: &mut Value,
+    budget: Option<usize>,
+    pointers: &[&str],
+    companion: Option<(&str, &str)>,
+) {
     let Some(budget) = budget else {
         return;
     };
     let target = budget.saturating_sub(reserve(budget)).max(1);
     let mut dropped = 0usize;
     for pointer in pointers {
-        dropped += fit_array(report, target, pointer);
+        let paired = companion.and_then(|(main, paired)| (*pointer == main).then_some(paired));
+        dropped += fit_array(report, target, pointer, paired);
     }
     let estimated = estimate(report);
     if let Some(object) = report.as_object_mut() {
@@ -226,7 +237,7 @@ pub(crate) fn finalize(report: &mut Value) {
 
 /// Halving keeps the number of full re-estimates logarithmic in the array
 /// length; the final single-item steps make the cut close to minimal.
-fn fit_array(report: &mut Value, budget: usize, pointer: &str) -> usize {
+fn fit_array(report: &mut Value, budget: usize, pointer: &str, companion: Option<&str>) -> usize {
     let mut dropped = 0usize;
     while estimate(report) > budget {
         let Some(items) = report.pointer_mut(pointer).and_then(Value::as_array_mut) else {
@@ -236,58 +247,19 @@ fn fit_array(report: &mut Value, budget: usize, pointer: &str) -> usize {
             break;
         }
         let step = if items.len() > 32 { items.len() / 2 } else { 1 };
-        items.truncate(items.len() - step);
+        let remaining = items.len() - step;
+        items.truncate(remaining);
+        if let Some(paired) = companion
+            .and_then(|pointer| report.pointer_mut(pointer))
+            .and_then(Value::as_array_mut)
+        {
+            paired.truncate(remaining);
+        }
         dropped += step;
     }
     dropped
 }
 
 #[cfg(test)]
-mod tests {
-    use super::annotate_unapplied;
-    use blazingly_json::json;
-
-    #[test]
-    fn an_unapplied_budget_is_recorded_and_the_answer_is_kept() {
-        let budgeted = json!({"label": "value", "token_budget": 800});
-        let mut report = json!({"node": "value"});
-        annotate_unapplied("inspect_symbol", &budgeted, &mut report).unwrap();
-        assert_eq!(report["token_budget"]["applied"], false);
-        assert_eq!(report["node"], "value");
-
-        let mut applying = json!({"lines": []});
-        annotate_unapplied("read_source", &budgeted, &mut applying).unwrap();
-        assert!(
-            applying.get("token_budget").is_none(),
-            "an operation that applies the budget reports it itself"
-        );
-
-        let mut unbudgeted = json!({"node": "value"});
-        annotate_unapplied("inspect_symbol", &json!({}), &mut unbudgeted).unwrap();
-        assert!(unbudgeted.get("token_budget").is_none());
-    }
-
-    #[test]
-    fn a_real_trim_receipt_is_kept() {
-        let mut report = json!({
-            "restrictions": ["gate", "review", "deploy", "release", "notify"]
-        });
-        super::fit(&mut report, Some(4), &["/restrictions"]);
-        assert_eq!(report["token_budget"]["applied"], true);
-        let dropped = report["token_budget"]["dropped_items"].clone();
-        assert_ne!(dropped, json!(0));
-        annotate_unapplied("ci_restrictions", &json!({"token_budget": 4}), &mut report).unwrap();
-        assert_eq!(report["token_budget"]["applied"], true);
-        assert_eq!(report["token_budget"]["dropped_items"], dropped);
-
-        let mut unlisted = report.clone();
-        annotate_unapplied(
-            "not_a_budgeted_tool",
-            &json!({"token_budget": 4}),
-            &mut unlisted,
-        )
-        .unwrap();
-        assert_eq!(unlisted["token_budget"]["applied"], true);
-        assert_eq!(unlisted["token_budget"]["dropped_items"], dropped);
-    }
-}
+#[path = "token_budget_tests.rs"]
+mod tests;

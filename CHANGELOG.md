@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 2.17.20 - 2026-12-03
+
+- Preserve Bun route aliases ending in a slash and inventory direct route
+  values as `ANY`. HTTP contract traces distinguish explicit slash aliases.
+- Bound hot-path metrics to parser-provided function extents, including
+  JavaScript and TypeScript arrow expressions.
+- Preserve callers and callees in context bundles, prioritize the requested
+  category, and keep bounded source previews aligned with their metadata.
+
 ## 2.17.19 - 2026-12-03
 
 - Bind the handler of each method in Bun-style route tables and share the

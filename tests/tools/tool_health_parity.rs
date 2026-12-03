@@ -212,3 +212,27 @@ fn audit_attaches_revision_bound_external_test_evidence() {
         .contains("inside the repository")
     );
 }
+
+#[test]
+fn hot_path_review_does_not_count_the_next_javascript_function() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "src/job.js",
+        "export const wrapError = (message) =>\n  new Error(message)\n\
+         export function process(items) {\n  for (const item of items) {\n    if (item) run(item);\n  }\n}\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let report = tools::call(&mut engine, "hot_path_review", json!({})).unwrap();
+    let candidates = report["candidates"].as_array().unwrap();
+    let arrow = candidates
+        .iter()
+        .find(|row| row["node"]["label"] == "wrapError")
+        .unwrap();
+    assert_eq!(arrow["source_lines"], 2, "{arrow}");
+    assert_eq!(arrow["cyclomatic"], 0, "{arrow}");
+    let adjacent = candidates
+        .iter()
+        .find(|row| row["node"]["label"] == "process")
+        .unwrap();
+    assert_eq!(adjacent["cyclomatic"], 2, "{adjacent}");
+}

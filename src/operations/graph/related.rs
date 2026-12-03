@@ -7,6 +7,7 @@ enum Bucket {
     Caller,
     Callee,
     Contract,
+    Import,
     Test,
     Other,
 }
@@ -42,10 +43,14 @@ pub fn pick_related(
             } else {
                 edge.source.as_str()
             };
-            if other == subject || !used.insert(other.to_owned()) {
-                continue;
-            }
-            if classify(state, edge, subject) != bucket {
+            if other == subject
+                || classify(state, edge, subject) != bucket
+                || state
+                    .graph()
+                    .node(other)
+                    .is_none_or(|node| node.span.is_none())
+                || !used.insert(other.to_owned())
+            {
                 continue;
             }
             picks.push(RelatedPick {
@@ -59,19 +64,27 @@ pub fn pick_related(
     picks
 }
 
-fn quotas(intent: Option<&str>, max: usize) -> [(Bucket, usize); 5] {
-    let (inbound, outbound, contracts, tests, rest) = match intent {
-        Some("callers") => (max / 2 + 1, 1, 1, 1, 1),
-        Some("callees") => (1, max / 2 + 1, 1, 1, 1),
-        _ => (2, 2, 1, 1, max),
+fn quotas(intent: Option<&str>, max: usize) -> [(Bucket, usize); 6] {
+    let mut quotas = [
+        (Bucket::Caller, 2),
+        (Bucket::Callee, 2),
+        (Bucket::Contract, 1),
+        (Bucket::Import, 1),
+        (Bucket::Test, 1),
+        (Bucket::Other, max),
+    ];
+    let priority = match intent {
+        Some("callers") => Some(0),
+        Some("callees") => Some(1),
+        Some("types") => Some(2),
+        Some("imports") => Some(3),
+        _ => None,
     };
-    [
-        (Bucket::Caller, inbound.max(1)),
-        (Bucket::Callee, outbound.max(1)),
-        (Bucket::Contract, contracts.max(1)),
-        (Bucket::Test, tests.max(1)),
-        (Bucket::Other, rest.max(1)),
-    ]
+    if let Some(priority) = priority {
+        quotas[priority].1 = max / 2 + 1;
+        quotas[..=priority].rotate_right(1);
+    }
+    quotas
 }
 
 fn classify(state: &RepositoryState, edge: &Edge, subject: &str) -> Bucket {
@@ -89,6 +102,9 @@ fn classify(state: &RepositoryState, edge: &Edge, subject: &str) -> Bucket {
         "implements" | "inherits" | "binds_input" | "uses_model"
     ) {
         return Bucket::Contract;
+    }
+    if kind == "imports" {
+        return Bucket::Import;
     }
     let other = if incoming {
         edge.source.as_str()
@@ -115,6 +131,7 @@ fn category_name(bucket: Bucket) -> &'static str {
         Bucket::Caller => "caller",
         Bucket::Callee => "callee",
         Bucket::Contract => "contract",
+        Bucket::Import => "import",
         Bucket::Test => "test",
         Bucket::Other => "other",
     }

@@ -52,6 +52,29 @@ pub(super) fn node_excerpt(
     read_node(state, label, window, None)
 }
 
+/// Keep a short definition preview for a related symbol, with a line to
+/// resume at when the full definition extends beyond the preview.
+pub(super) fn related_excerpt(
+    state: &RepositoryState,
+    span: &weavatrix_graph::SourceSpan,
+) -> Result<Value, String> {
+    let start = u64::from(span.start.line);
+    let end = u64::from(span.end.line);
+    let window = Window {
+        start_line: Some(start),
+        before: 2,
+        after: end.saturating_sub(start).clamp(4, 9),
+        after_span: false,
+    };
+    let mut source = read_window(state, &span.file, None, window, None)?;
+    if end > start.saturating_add(window.after)
+        && let Some(object) = source.as_object_mut()
+    {
+        object.insert("next_line".to_owned(), json!(start + window.after + 1));
+    }
+    Ok(source)
+}
+
 fn read_node(
     state: &RepositoryState,
     label: &str,

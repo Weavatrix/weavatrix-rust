@@ -121,8 +121,9 @@ schemas are authoritative.
   Operations that cannot apply a requested budget report
   `token_budget.applied: false` with the estimated cost.
 - `inspect_symbol`, `context_bundle`: exact declarations and compact task
-  worksets. `context_bundle` fills caller/callee/contract/test quotas so a
-  large fan-in cannot hide a single important callee. Its subject is id, label,
+  worksets. `context_bundle` prioritizes the requested relationship category
+  and keeps a short source preview for each related symbol. A preview that
+  cuts off a definition includes `next_line` for `read_source`. Its subject is id, label,
   kind, language, and span, and its relationship rows match compact
   `get_neighbors`. `inspect_symbol` accepts a
   `label` or a `(path, line, column)` occurrence; a usage position wins over
