@@ -1,7 +1,7 @@
 use super::handlers::{labels, trace};
 use crate::tool_fixture::Fixture;
 use blazingly_json::json;
-use weavatrix_rust::{Weavatrix, tools};
+use weavatrix_rust::Weavatrix;
 
 #[test]
 fn method_entries_bind_their_own_callbacks_and_share_the_binding_with_api_trace() {
@@ -65,16 +65,19 @@ fn method_entries_bind_their_own_callbacks_and_share_the_binding_with_api_trace(
         assert!(!labels(&unknown).contains(&"read"), "{unknown}");
     }
 
-    let client = Fixture::new();
-    client.write("web.js", "fetch('/items/42', {method: 'PUT'});\n");
-    let api = tools::call(
-        &mut engine,
-        "trace_api_contract",
-        json!({
-            "backend": backend.root, "clients": [client.root], "transport": "http",
-            "method": "PUT", "path": "/items/:id", "changed_files": ["src/handlers.js"]
-        }),
-    )
-    .unwrap();
-    assert_eq!(api["matches_total"], 1, "{api}");
+    #[cfg(feature = "search")]
+    {
+        let client = Fixture::new();
+        client.write("web.js", "fetch('/items/42', {method: 'PUT'});\n");
+        let api = weavatrix_rust::tools::call(
+            &mut engine,
+            "trace_api_contract",
+            json!({
+                "backend": backend.root, "clients": [client.root], "transport": "http",
+                "method": "PUT", "path": "/items/:id", "changed_files": ["src/handlers.js"]
+            }),
+        )
+        .unwrap();
+        assert_eq!(api["matches_total"], 1, "{api}");
+    }
 }

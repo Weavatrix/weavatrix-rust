@@ -79,9 +79,8 @@ pub(in crate::operations) fn select_tests(
             unindexed.push(file.clone());
         }
         signals::by_dispatch_key(&suites, &mut selected, file, &dispatch);
-        if selected.strong_reasons() == previous {
-            signals::by_module_mention(&suites, &mut selected, file);
-        }
+        let allow_mention_only = selected.strong_reasons() == previous;
+        signals::by_module_mention(&suites, &mut selected, file, allow_mention_only);
         record_keys(&mut keys, file, dispatch);
     }
 

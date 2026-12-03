@@ -153,12 +153,19 @@ pub(super) fn by_dispatch_key(
     }
 }
 
-pub(super) fn by_module_mention(suites: &Suites, selected: &mut Selected, file: &str) {
+pub(super) fn by_module_mention(
+    suites: &Suites,
+    selected: &mut Selected,
+    file: &str,
+    allow_mention_only: bool,
+) {
     let Some(module) = parent_module(file) else {
         return;
     };
     for suite in &suites.0 {
-        if mentions_module(&suite.lower, &module) {
+        if (allow_mention_only || selected.has_strong_reason(&suite.path, file))
+            && mentions_module(&suite.lower, &module)
+        {
             selected.record(
                 &suite.path,
                 json!({"kind": "module_mention", "via": file, "module": module}),

@@ -8,8 +8,8 @@
   binding with cross-repository HTTP contract filters. An unresolved method
   value yields an incomplete trace at the registration site.
 - Select changed Bun E2E and integration suites, recognize Swift and C/C++
-  naming conventions, and use module mentions only when stronger evidence
-  for the changed file is unavailable. Report when the output cap cuts suites.
+  naming conventions, and keep module mentions as corroboration or fallback.
+  Report when the output cap cuts suites.
 - Compare health findings against the requested Git revisions in
   `verified_change`. Existing and uncomparable findings request review.
   New findings include compact file and line witnesses in `blocker_evidence`.

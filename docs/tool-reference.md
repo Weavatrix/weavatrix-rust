@@ -106,8 +106,9 @@ schemas are authoritative.
   6 or more match or switch arms) without naming such a key is listed apart,
   in `weak_tests`.
   Bun `.e2e` and `.itest` suites, Swift test files, and conventional C/C++
-  suite names are recognized. Parent-module mentions are used only for
-  changed files without stronger evidence. `limits` includes `max_tests`
+  suite names are recognized. Parent-module mentions can corroborate
+  stronger evidence and introduce a suite only when stronger evidence
+  for that changed file is unavailable. `limits` includes `max_tests`
   when the answer cuts either suite list.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`,

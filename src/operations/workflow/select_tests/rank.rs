@@ -38,6 +38,19 @@ impl Selected {
         self.strong_reasons
     }
 
+    pub(super) fn has_strong_reason(&self, path: &str, file: &str) -> bool {
+        self.reasons.get(path).is_some_and(|reasons| {
+            reasons.iter().any(|(reason, _)| {
+                tier(strength(reason)) == 2
+                    && reason
+                        .get("changed")
+                        .or_else(|| reason.get("via"))
+                        .and_then(Value::as_str)
+                        == Some(file)
+            })
+        })
+    }
+
     pub(super) fn record(&mut self, path: &str, reason: Value, distance: u64) {
         let reasons = self.reasons.entry(path.to_owned()).or_default();
         if !reasons.iter().any(|(known, _)| *known == reason) {
