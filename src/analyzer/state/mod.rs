@@ -40,6 +40,8 @@ pub(super) struct AnalysisState {
     pending_imports: Vec<PendingImport>,
     pending_reexports: Vec<PendingImport>,
     pending_references: Vec<PendingReference>,
+    pending_route_handlers: Vec<PendingReference>,
+    script_default_members: BTreeMap<String, BTreeMap<String, String>>,
     /// Members whose declaring type was not found in their own file.
     pending_methods: Vec<(
         Language,
@@ -100,6 +102,8 @@ impl AnalysisState {
             pending_imports: Vec::new(),
             pending_reexports: Vec::new(),
             pending_references: Vec::new(),
+            pending_route_handlers: Vec::new(),
+            script_default_members: BTreeMap::new(),
             pending_methods: Vec::new(),
             web3_index: HashMap::new(),
             pending_web3: Vec::new(),

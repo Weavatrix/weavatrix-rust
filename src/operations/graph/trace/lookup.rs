@@ -139,7 +139,13 @@ pub(super) fn exposing_handlers(
             continue;
         }
         if hint.is_some_and(|hint| {
-            node_path(node).is_none_or(|path| !matches_handler_hint(path, hint))
+            !node_path(node).is_some_and(|path| matches_handler_hint(path, hint))
+                && !item.provenance.span.as_ref().is_some_and(|span| {
+                    super::handler::route_binding_edges(state, endpoint, span)
+                        .filter_map(|(_, target)| state.graph().node_at(target))
+                        .filter_map(node_path)
+                        .any(|path| matches_handler_hint(path, hint))
+                })
         }) {
             continue;
         }

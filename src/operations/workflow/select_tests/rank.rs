@@ -11,7 +11,10 @@ use std::collections::BTreeMap;
 const REASONS_LISTED: usize = 3;
 
 #[derive(Default)]
-pub(super) struct Selected(BTreeMap<String, Vec<(Value, u64)>>);
+pub(super) struct Selected {
+    reasons: BTreeMap<String, Vec<(Value, u64)>>,
+    strong_reasons: usize,
+}
 
 pub(super) struct Ranked {
     pub tests: Vec<Value>,
@@ -31,9 +34,14 @@ struct Rank {
 }
 
 impl Selected {
+    pub(super) fn strong_reasons(&self) -> usize {
+        self.strong_reasons
+    }
+
     pub(super) fn record(&mut self, path: &str, reason: Value, distance: u64) {
-        let reasons = self.0.entry(path.to_owned()).or_default();
+        let reasons = self.reasons.entry(path.to_owned()).or_default();
         if !reasons.iter().any(|(known, _)| *known == reason) {
+            self.strong_reasons += usize::from(tier(strength(&reason)) == 2);
             reasons.push((reason, distance));
         }
     }
@@ -42,7 +50,7 @@ impl Selected {
     /// ranked suites first, then the weak tail by distance and path.
     pub(super) fn rank(self, max_tests: usize) -> Ranked {
         let mut ranked = self
-            .0
+            .reasons
             .into_iter()
             .map(|(path, mut reasons)| {
                 reasons.sort_by_key(|(reason, distance)| (Reverse(strength(reason)), *distance));

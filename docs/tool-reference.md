@@ -83,7 +83,11 @@ schemas are authoritative.
   edges are source, target, kind, and, when present, coupling and the call line.
   The verdict reads the complete checks; by default the heavy sections are
   summarized with their totals, and `detail: "full"` or `sections` returns
-  them as produced.
+  them as produced. Health blockers require a new finding from the Git
+  comparison and include compact witnesses in `blocker_evidence`. Existing
+  findings and incomplete comparisons request review. A compact verification
+  skips edit excerpts. Use `detail: "full"` to include them or request
+  `retrieval` and `dataFlow` as individual sections.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
   A symbol id encodes its start line, so `graph_diff`, `change_impact`
   and `perf_attribution` pair what only one side has by file, kind and the
@@ -101,6 +105,10 @@ schemas are authoritative.
   change only through a dispatch hub (a function routing string keys through
   6 or more match or switch arms) without naming such a key is listed apart,
   in `weak_tests`.
+  Bun `.e2e` and `.itest` suites, Swift test files, and conventional C/C++
+  suite names are recognized. Parent-module mentions are used only for
+  changed files without stronger evidence. `limits` includes `max_tests`
+  when the answer cuts either suite list.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`,
   `architecture_inventory`, and the available Git read operations. `search_code`

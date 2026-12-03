@@ -5,6 +5,8 @@ mod ids;
 mod rust;
 mod script;
 
+pub(super) use script::resolve_route_handlers;
+
 use super::imports::{ImportScopes, ImportedBinding};
 use crate::language::{Language, ReferenceFact};
 use crate::model::Result;

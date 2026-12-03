@@ -8,10 +8,9 @@
 //! a handler bound to it.
 
 use super::{BTreeSet, EdgeKind, NodeKind, RepositoryState, Value, json, optional_str};
+use crate::language::HANDLED_BY;
 use weavatrix_graph::{Node, NodeIndex};
 
-/// The custom relation from an endpoint to the symbol that handles it.
-const HANDLED_BY: &str = "handled_by";
 const HTTP_METHODS: &[&str] = &[
     "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY", "ALL",
 ];

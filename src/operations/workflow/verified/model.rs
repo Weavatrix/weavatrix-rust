@@ -23,5 +23,6 @@ pub(super) struct TestEvidence {
 pub(super) struct Assessment {
     pub(super) verdict: &'static str,
     pub(super) blockers: Vec<String>,
+    pub(super) blocker_evidence: Vec<Value>,
     pub(super) limitations: Vec<String>,
 }

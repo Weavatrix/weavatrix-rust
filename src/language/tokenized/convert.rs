@@ -44,6 +44,7 @@ pub(super) fn convert(
     text: &str,
     parse: weavatrix_parse::Language,
     tokens: &[Token],
+    routes: Option<&super::script::routes::RouteSyntax<'_>>,
 ) -> FileFacts {
     // protoc-gen-go emits one method per field accessor. The `.proto` file is
     // the contract; these getters would own the method census and the hubs.
@@ -52,23 +53,11 @@ pub(super) fn convert(
     }
     let mut converted = FileFacts::default();
     let class_route_prefixes = class_route_prefixes(facts);
-
-    for declaration in &facts.declarations {
-        if !keep_declaration(facts, path, declaration.kind, declaration.owner.as_deref()) {
-            continue;
-        }
-        converted.symbols.push(SymbolFact {
-            name: declaration.name.clone(),
-            kind: node_kind(declaration.kind),
-            span: span(&declaration.span, path),
-            test_only: facts.declaration_is_test_only(declaration.span),
-            exported: declaration.exported,
-            source_fingerprint: None,
-            source_extent: Some(span(&declaration.extent, path)),
-            owner: declaration.owner.clone(),
-        });
+    if let Some(routes) = routes {
+        converted.script_default_members = routes.default_members();
     }
 
+    convert_symbols(facts, path, routes, &mut converted);
     convert_imports(facts, path, &mut converted);
 
     let go_lines =
@@ -77,7 +66,9 @@ pub(super) fn convert(
     let expand_name_arguments = !super::is_script(parse);
     for reference in &facts.references {
         let (receiver, qualified) = selector(go_lines.as_deref(), reference);
-        let owner = reference_owner(facts, reference, path);
+        let fallback = routes.and_then(|routes| routes.callback_owner(reference));
+        let owner = reference_owner(facts, reference, fallback, path);
+        let previous_domains = converted.domains.len();
         domain(
             reference,
             (path, text),
@@ -85,6 +76,11 @@ pub(super) fn convert(
             &class_route_prefixes,
             &mut converted,
         );
+        if converted.domains.len() > previous_domains
+            && let Some(route) = routes.and_then(|routes| routes.entry(reference, path))
+        {
+            converted.route_handlers.push(route);
+        }
         converted.references.push(ReferenceFact {
             name: reference.name.clone(),
             kind: edge_kind(reference.kind),
@@ -127,6 +123,34 @@ pub(super) fn convert(
     converted
 }
 
+fn convert_symbols(
+    facts: &Facts,
+    path: &str,
+    routes: Option<&super::script::routes::RouteSyntax<'_>>,
+    converted: &mut FileFacts,
+) {
+    for declaration in &facts.declarations {
+        if !keep_declaration(facts, path, declaration.kind, declaration.owner.as_deref()) {
+            continue;
+        }
+        converted.symbols.push(SymbolFact {
+            name: declaration.name.clone(),
+            kind: node_kind(declaration.kind),
+            span: span(&declaration.span, path),
+            test_only: facts.declaration_is_test_only(declaration.span),
+            exported: declaration.exported,
+            source_fingerprint: None,
+            source_extent: Some(span(
+                &routes
+                    .and_then(|routes| routes.callback_extent(declaration.span))
+                    .unwrap_or(declaration.extent),
+                path,
+            )),
+            owner: declaration.owner.clone(),
+        });
+    }
+}
+
 fn convert_imports(facts: &Facts, path: &str, converted: &mut FileFacts) {
     for import in &facts.imports {
         let bindings = import
@@ -155,13 +179,14 @@ fn convert_imports(facts: &Facts, path: &str, converted: &mut FileFacts) {
 fn reference_owner(
     facts: &Facts,
     reference: &weavatrix_parse::Reference,
+    fallback: Option<&str>,
     path: &str,
 ) -> Option<SymbolLocator> {
-    let name = reference.owner.as_ref()?;
+    let name = reference.owner.as_deref().or(fallback)?;
     facts
         .declarations
         .iter()
-        .find(|declaration| declaration.name == *name)
+        .find(|declaration| declaration.name == name)
         .map(|declaration| SymbolLocator {
             name: declaration.name.clone(),
             kind: node_kind(declaration.kind),

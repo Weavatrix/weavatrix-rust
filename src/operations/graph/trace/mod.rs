@@ -70,8 +70,12 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
     }
 
     let depth = usize::try_from(arg_u64(args, "max_depth").unwrap_or(4)).unwrap_or(4);
-    let max_nodes = usize::try_from(arg_u64(args, "max_nodes").unwrap_or(30)).unwrap_or(30);
     let resolution = handler::resolve(state, endpoint_index, &sources);
+    let full = optional_str(args, "response_detail")? == Some("full");
+    let compact_route = !full && resolution.is_route_table();
+    let default_nodes = if compact_route { 12 } else { 30 };
+    let max_nodes =
+        usize::try_from(arg_u64(args, "max_nodes").unwrap_or(default_nodes)).unwrap_or(30);
     let walk = execution_path(
         state,
         endpoint_index,
@@ -130,10 +134,10 @@ fn report(
         .iter()
         .filter_map(|index| state.graph().edge_at(*index))
         .collect::<Vec<_>>();
-    let excerpts = source_excerpts(state, args, &nodes);
     let full = optional_str(args, "response_detail")?.unwrap_or("compact") == "full";
+    let excerpts = source_excerpts(state, args, &nodes, !full && resolution.is_route_table());
     let (shown_nodes, shown_edges) = rows(&nodes, &edges, full);
-    let complete = !truncated && resolution.is_resolved();
+    let complete = !truncated && resolution.is_resolved() && !resolution.missing_route_binding;
     let mut report = json!({
         "state": if complete { "COMPLETE" } else { "INCOMPLETE" },
         "query": query,
@@ -149,6 +153,8 @@ fn report(
             "complete": complete,
             "reason": if truncated {
                 "bounded execution-path cap reached"
+            } else if resolution.missing_route_binding {
+                "a route table method value could not be bound to a handler"
             } else if !resolution.is_resolved() {
                 "the route registration names no handler the graph resolves; only where it is registered is shown"
             } else {

@@ -1,5 +1,7 @@
 use super::model::{Assessment, TestEvidence, VerificationChecks};
-use blazingly_json::Value;
+use blazingly_json::{Map, Value, json};
+
+const WITNESSES: usize = 3;
 
 pub(super) fn assess(
     phase: &str,
@@ -8,6 +10,7 @@ pub(super) fn assess(
     tests: &TestEvidence,
 ) -> Assessment {
     let mut blockers = Vec::new();
+    let mut blocker_evidence = Vec::new();
     let mut limitations = Vec::new();
     if phase == "plan" {
         limitations.push(
@@ -15,7 +18,12 @@ pub(super) fn assess(
                 .to_owned(),
         );
     } else if !files.is_empty() {
-        assess_repository_checks(checks, &mut blockers, &mut limitations);
+        assess_repository_checks(
+            checks,
+            &mut blockers,
+            &mut blocker_evidence,
+            &mut limitations,
+        );
         assess_tests(tests, &mut limitations);
     }
     let verdict = if blockers.is_empty() {
@@ -32,6 +40,7 @@ pub(super) fn assess(
     Assessment {
         verdict,
         blockers,
+        blocker_evidence,
         limitations,
     }
 }
@@ -39,19 +48,29 @@ pub(super) fn assess(
 fn assess_repository_checks(
     checks: &VerificationChecks,
     blockers: &mut Vec<String>,
+    evidence: &mut Vec<Value>,
     limitations: &mut Vec<String>,
 ) {
-    if checks.audit["status"] == "REVIEW"
-        || checks
-            .audit
-            .pointer("/debt/counts/new")
-            .and_then(Value::as_u64)
-            .is_some_and(|count| count > 0)
-    {
-        blockers.push("new Health findings or repository diagnostics were found".to_owned());
-    }
+    assess_audit(&checks.audit, blockers, evidence, limitations);
     match checks.architecture["state"].as_str().unwrap_or("FAILED") {
-        "BLOCKED" => blockers.push("new architecture-contract violations were found".to_owned()),
+        "BLOCKED" => {
+            blockers.push("new architecture-contract violations were found".to_owned());
+            let findings = checks.architecture["new"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(WITNESSES)
+                .map(|row| {
+                    json!({
+                        "fingerprint": row["fingerprint"],
+                        "rule": row["rule"]["id"],
+                        "reason": row["category"],
+                        "at": row["edge"]["provenance"]["span"],
+                    })
+                })
+                .collect::<Vec<_>>();
+            evidence.push(json!({"check": "architecture", "total": checks.architecture["new_total"], "findings": findings}));
+        }
         "PASS" | "NOT_APPLICABLE" => {}
         _ => limitations.push(
             "architecture contract is not configured or verification is incomplete".to_owned(),
@@ -62,6 +81,53 @@ fn assess_repository_checks(
     }
     if checks.api_contract["state"] == "REVIEW" {
         blockers.push("cross-repository API contract mismatches were found".to_owned());
+        evidence.push(
+            json!({"check": "apiContract", "verdict": checks.api_contract["evidence"]["verdict"]}),
+        );
+    }
+}
+
+fn assess_audit(
+    audit: &Value,
+    blockers: &mut Vec<String>,
+    evidence: &mut Vec<Value>,
+    limitations: &mut Vec<String>,
+) {
+    let debt = &audit["debt"];
+    let new = debt["counts"]["new"].as_u64().unwrap_or(0);
+    if debt["comparison"]["present"] != true || debt["truncated"] == true {
+        limitations
+            .push("health findings could not be fully compared with the baseline".to_owned());
+    } else if new > 0 {
+        blockers.push(format!(
+            "{new} new health finding(s) compared with the baseline"
+        ));
+        let findings = debt["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(WITNESSES)
+            .map(|row| {
+                let mut finding = ["id", "rule", "severity", "file", "line", "message"]
+                    .into_iter()
+                    .filter_map(|key| row.get(key).map(|value| (key.to_owned(), value.clone())))
+                    .collect::<Map<String, Value>>();
+                if let Some(members) = row["members"].as_array() {
+                    finding.insert(
+                        "cycle_members".to_owned(),
+                        json!(members.iter().take(WITNESSES).collect::<Vec<_>>()),
+                    );
+                    finding.insert("cycle_members_total".to_owned(), json!(members.len()));
+                }
+                finding
+            })
+            .collect::<Vec<_>>();
+        evidence.push(json!({"check": "audit", "total": new, "findings": findings}));
+    } else if audit["status"] == "REVIEW" {
+        limitations.push(
+            "health audit requests review without new findings in the compared categories"
+                .to_owned(),
+        );
     }
 }
 

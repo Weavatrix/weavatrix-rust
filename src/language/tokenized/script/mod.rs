@@ -27,6 +27,7 @@ mod cursor;
 mod members;
 mod modules;
 mod reconcile;
+pub(super) mod routes;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -36,7 +37,12 @@ use weavatrix_parse::{Facts, Language, Token};
 
 /// Corrects one script file's parser facts in place. `tokens` is the file's
 /// lite token stream.
-pub(super) fn repair(facts: &mut Facts, text: &str, language: Language, tokens: &[Token]) {
+pub(super) fn repair<'source>(
+    facts: &mut Facts,
+    text: &'source str,
+    language: Language,
+    tokens: &'source [Token],
+) -> routes::RouteSyntax<'source> {
     let cursor = cursor::Cursor::new(text, tokens);
     let walk = walk::Walker::walk(&cursor);
     let lines = reconcile::Lines::new(text);
@@ -47,4 +53,5 @@ pub(super) fn repair(facts: &mut Facts, text: &str, language: Language, tokens: 
     calls::qualify_receivers(facts, text);
     values::references(facts, &cursor, &walk, &lines);
     reconcile::close_spans(facts, &lines);
+    routes::RouteSyntax::new(cursor, lines, facts)
 }

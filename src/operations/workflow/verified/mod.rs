@@ -36,13 +36,17 @@ pub(in crate::operations) fn verified_change(
     state: &RepositoryState,
     args: &Value,
 ) -> Result<Value, String> {
+    let expanded = crate::operations::history::expand_range_args(args)?;
+    let args = expanded.as_ref().unwrap_or(args);
     let task = arg_str(args, "task")?;
     let phase = optional_str(args, "phase")?.unwrap_or("plan");
     if !matches!(phase, "plan" | "verify") {
         return Err("phase must be plan or verify".to_owned());
     }
     let full_sections = summary::requested(args)?;
-    let base_ref = optional_str(args, "base_ref")?.unwrap_or("HEAD");
+    let base_ref = optional_str(args, "base_ref")?
+        .or(optional_str(args, "base")?)
+        .unwrap_or("HEAD");
     let impact = super::change::change_impact_unchecked(state, &impact_arguments(args))?;
     let files = impact["changed_files"]
         .as_array()
@@ -64,6 +68,7 @@ pub(in crate::operations) fn verified_change(
         "phase": phase,
         "verdict": assessment.verdict,
         "blockers": assessment.blockers,
+        "blocker_evidence": assessment.blocker_evidence,
         "changeImpact": impact,
         "retrieval": context.retrieval,
         "editContexts": context.edit_contexts,

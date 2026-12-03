@@ -9,8 +9,9 @@
 
 use super::registration::{Registration, Slot};
 use crate::engine::RepositoryState;
+use crate::language::{HANDLED_BY, ROUTE_TABLE_REGISTRATION};
 use blazingly_json::{Value, json};
-use weavatrix_graph::{EdgeIndex, EdgeKind, GraphView, NodeIndex, NodeKind};
+use weavatrix_graph::{EdgeIndex, EdgeKind, GraphView, NodeIndex, NodeKind, SourceSpan};
 
 #[derive(Default)]
 pub(super) struct Resolution {
@@ -22,6 +23,8 @@ pub(super) struct Resolution {
     pub middleware: Vec<NodeIndex>,
     /// `exposes` edges whose source is itself a handler.
     pub exposes: Vec<EdgeIndex>,
+    pub bindings: Vec<EdgeIndex>,
+    pub missing_route_binding: bool,
     kind: Option<&'static str>,
     registered_at: Vec<String>,
 }
@@ -29,6 +32,10 @@ pub(super) struct Resolution {
 impl Resolution {
     pub(super) fn is_resolved(&self) -> bool {
         self.kind.is_some()
+    }
+
+    pub(super) fn is_route_table(&self) -> bool {
+        !self.bindings.is_empty() || self.missing_route_binding
     }
 
     pub(super) fn describe(&self, state: &RepositoryState) -> Value {
@@ -82,6 +89,20 @@ pub(super) fn resolve(
         resolution
             .registered_at
             .push(format!("{}:{}", span.file, span.start.line));
+        if item.provenance.detail.as_deref() == Some(ROUTE_TABLE_REGISTRATION) {
+            let mut bound = false;
+            for (edge, target) in route_binding_edges(state, endpoint, span) {
+                resolution.bindings.push(edge);
+                push_unique(&mut resolution.handlers, [target]);
+                bound = true;
+            }
+            if bound {
+                resolution.kind.get_or_insert("route_table_binding");
+            } else {
+                resolution.missing_route_binding = true;
+            }
+            continue;
+        }
         let chain = Registration::read(state, span, path)
             .map(|registration| chain(state, source, &registration, method))
             .unwrap_or_default();
@@ -90,6 +111,27 @@ pub(super) fn resolve(
     resolution.registered_at.sort();
     resolution.registered_at.dedup();
     resolution
+}
+
+pub(super) fn route_binding_edges<'state>(
+    state: &'state RepositoryState,
+    endpoint: NodeIndex,
+    span: &'state SourceSpan,
+) -> impl Iterator<Item = (EdgeIndex, NodeIndex)> + 'state {
+    state
+        .graph()
+        .outgoing_edges(endpoint)
+        .filter_map(move |index| {
+            let edge = state.graph().edge_at(index)?;
+            (edge.kind.as_str() == HANDLED_BY && edge.provenance.span.as_ref() == Some(span))
+                .then(|| {
+                    state
+                        .graph()
+                        .node_index(edge.target.as_str())
+                        .map(|target| (index, target))
+                })
+                .flatten()
+        })
 }
 
 /// The names and inline calls `source` wrote inside one registration.

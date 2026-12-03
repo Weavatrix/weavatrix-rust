@@ -14,7 +14,7 @@ pub(super) fn debt(
     _state: &RepositoryState,
     args: &Value,
     _max: usize,
-    _runtime_report: &Value,
+    _candidate_ref: Option<&str>,
 ) -> Result<Value, String> {
     let requested = optional_str(args, "base_ref")?;
     Ok(json!({
@@ -36,7 +36,7 @@ pub(super) fn debt(
     state: &RepositoryState,
     args: &Value,
     max: usize,
-    runtime_report: &Value,
+    candidate_ref: Option<&str>,
 ) -> Result<Value, String> {
     const DEBT_CAP: usize = 5_000;
 
@@ -58,7 +58,7 @@ pub(super) fn debt(
     let baseline_sources = baseline_sources
         .into_iter()
         .filter(|(path, _, _)| !is_non_product(path));
-    let (baseline_runtime, _, _) = runtime_findings(baseline_sources, DEBT_CAP);
+    let (baseline_runtime, _, baseline_truncated) = runtime_findings(baseline_sources, DEBT_CAP);
     let mut baseline_ids = baseline_runtime
         .iter()
         .filter_map(|finding| finding["id"].as_str().map(str::to_owned))
@@ -69,9 +69,8 @@ pub(super) fn debt(
             .map(|component| cycle_id(component)),
     );
 
-    let (mut current, _, truncated) = runtime_findings(product_sources(state), DEBT_CAP);
-    let _ = runtime_report;
-    for component in runtime_dependency_cycles(state.graph(), args) {
+    let (mut current, cycles, truncated) = current_evidence(state, args, candidate_ref, DEBT_CAP)?;
+    for component in cycles {
         current.push(json!({
             "id": cycle_id(&component),
             "rule": "structure.dependency_cycle",
@@ -105,7 +104,7 @@ pub(super) fn debt(
         "comparison": {"present": true},
         "base_ref": base_ref,
         "baseline_nodes": baseline_graph.nodes().len(),
-        "truncated": truncated,
+        "truncated": truncated || baseline_truncated,
         "view": view,
         "comparable_categories": ["runtime", "structure"],
         "uncomparable_categories": {
@@ -119,6 +118,34 @@ pub(super) fn debt(
             json!(selected.iter().take(max).collect::<Vec<_>>())
         },
     }))
+}
+
+#[cfg(feature = "git")]
+type CandidateEvidence = (Vec<Value>, Vec<Vec<String>>, bool);
+
+#[cfg(feature = "git")]
+fn current_evidence(
+    state: &RepositoryState,
+    args: &Value,
+    candidate_ref: Option<&str>,
+    cap: usize,
+) -> Result<CandidateEvidence, String> {
+    let evidence = if let Some(revision) = candidate_ref {
+        let (graph, sources) = crate::operations::history::revision_evidence(state, revision)?;
+        let sources = sources
+            .into_iter()
+            .filter(|(path, _, _)| !is_non_product(path));
+        let (findings, _, truncated) = runtime_findings(sources, cap);
+        (findings, runtime_dependency_cycles(&graph, args), truncated)
+    } else {
+        let (findings, _, truncated) = runtime_findings(product_sources(state), cap);
+        (
+            findings,
+            runtime_dependency_cycles(state.graph(), args),
+            truncated,
+        )
+    };
+    Ok(evidence)
 }
 
 #[cfg(feature = "git")]

@@ -98,9 +98,11 @@ pub(in crate::operations) fn is_test_suite(path: &str) -> bool {
     let script_test = matches!(
         extension,
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts"
-    ) && (file.contains(".test.")
-        || file.contains(".spec.")
-        || normalized.contains("/__tests__/"));
+    ) && (Path::new(file)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| script_suite_stem(stem).is_some())
+        || normalized.split('/').any(|part| part == "__tests__"));
     let rust_test = extension == "rs"
         && (normalized.starts_with("tests/")
             || normalized.contains("/tests/")
@@ -108,8 +110,26 @@ pub(in crate::operations) fn is_test_suite(path: &str) -> bool {
     let go_test = file.ends_with("_test.go");
     let python_test = matches!(extension, "py" | "pyi")
         && (file.starts_with("test_") || file.ends_with("_test.py"));
+    let swift_test =
+        extension == "swift" && (file.ends_with("tests.swift") || file.ends_with("test.swift"));
+    let native_test = matches!(extension, "c" | "cc" | "cpp" | "cxx")
+        && Path::new(file)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| {
+                stem.starts_with("test_") || stem.ends_with("_test") || stem.ends_with("_tests")
+            });
 
-    script_test || rust_test || go_test || python_test
+    script_test || rust_test || go_test || python_test || swift_test || native_test
+}
+
+pub(in crate::operations) fn script_suite_stem(stem: &str) -> Option<&str> {
+    [".test", ".spec", ".e2e", ".itest"]
+        .into_iter()
+        .find_map(|marker| {
+            let (prefix, suffix) = stem.split_once(marker)?;
+            (!prefix.is_empty() && (suffix.is_empty() || suffix.starts_with('.'))).then_some(prefix)
+        })
 }
 
 /// Test-suite names plus directory conventions such as `tests/` and `__tests__`.

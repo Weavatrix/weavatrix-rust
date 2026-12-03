@@ -66,6 +66,14 @@ pub(super) fn execution_path(
         }
     }
     walk.edges.extend(resolution.exposes.iter().copied());
+    walk.edges
+        .extend(resolution.bindings.iter().copied().filter(|index| {
+            state
+                .graph()
+                .edge_at(*index)
+                .and_then(|edge| state.graph().node_index(edge.target.as_str()))
+                .is_some_and(|target| walk.seen.contains(&target))
+        }));
     for depth in 0..max_depth {
         let mut next = Vec::new();
         for node in &frontier {
@@ -79,9 +87,19 @@ pub(super) fn execution_path(
             }
         }
         if next.is_empty() {
+            frontier.clear();
             break;
         }
         frontier = next;
+    }
+    for node in frontier {
+        for edge in state.graph().outgoing_at(node) {
+            if let Some(target) = call_target(state, edge)
+                && !walk.seen.contains(&target)
+            {
+                walk.skipped.insert(target);
+            }
+        }
     }
     walk
 }
@@ -105,16 +123,9 @@ fn expand(
         (at.map(|span| (span.start.line, span.start.column)), *edge)
     });
     for (edge, item) in calls {
-        let Some(target) = state.graph().node_index(item.target.as_str()) else {
+        let Some(target) = call_target(state, item) else {
             continue;
         };
-        if state
-            .graph()
-            .node_at(target)
-            .is_none_or(|target| is_structural(&target.kind) || target.kind == NodeKind::File)
-        {
-            continue;
-        }
         if walk.push(target, max_nodes) {
             next.push(target);
         }
@@ -122,6 +133,15 @@ fn expand(
             walk.edges.insert(edge);
         }
     }
+}
+
+fn call_target(state: &RepositoryState, edge: &weavatrix_graph::Edge) -> Option<NodeIndex> {
+    if edge.kind != EdgeKind::Calls {
+        return None;
+    }
+    let target = state.graph().node_index(edge.target.as_str())?;
+    let node = state.graph().node_at(target)?;
+    (!is_structural(&node.kind) && node.kind != NodeKind::File).then_some(target)
 }
 
 fn retain_expose_edges(
@@ -149,9 +169,12 @@ pub(super) fn source_excerpts(
     state: &RepositoryState,
     args: &Value,
     nodes: &[&weavatrix_graph::Node],
+    compact_route: bool,
 ) -> Vec<Value> {
-    let max = usize::try_from(arg_u64(args, "max_excerpts").unwrap_or(8)).unwrap_or(8);
-    let context = arg_u64(args, "context_lines").unwrap_or(4);
+    let max_default = if compact_route { 2 } else { 8 };
+    let context_default = if compact_route { 2 } else { 4 };
+    let max = usize::try_from(arg_u64(args, "max_excerpts").unwrap_or(max_default)).unwrap_or(8);
+    let context = arg_u64(args, "context_lines").unwrap_or(context_default);
     let mut files = BTreeSet::new();
     nodes
         .iter()
@@ -161,11 +184,18 @@ pub(super) fn source_excerpts(
                 .is_some_and(|span| files.insert(span.file.clone()))
         })
         .filter_map(|node| {
-            crate::operations::source::read_source(
-                state,
-                &json!({"label": node.id.as_str(), "before": context, "after": context}),
-            )
-            .ok()
+            let source = if compact_route {
+                let span = node.span.as_ref()?;
+                let line = if node.kind == NodeKind::Endpoint {
+                    span.end.line
+                } else {
+                    span.start.line
+                };
+                json!({"path": span.file, "start_line": line, "before": context, "after": context})
+            } else {
+                json!({"label": node.id.as_str(), "before": context, "after": context})
+            };
+            crate::operations::source::read_source(state, &source).ok()
         })
         .take(max)
         .collect()

@@ -1,6 +1,6 @@
 use super::model::ContextEvidence;
 use crate::engine::RepositoryState;
-use crate::operations::optional_u64;
+use crate::operations::{optional_str, optional_u64};
 use blazingly_json::{Value, json};
 use std::collections::BTreeSet;
 use weavatrix_graph::{Direction, EdgeKind, NodeIndex};
@@ -26,8 +26,12 @@ pub(super) fn build_context(
         retrieve_change_context(state, task, files, impact, args)?
     };
     let edit_total = seeds.len();
-    let edit_seeds = seeds.iter().copied().take(4).collect::<Vec<_>>();
-    let edit_contexts = edit_contexts(state, &edit_seeds)?;
+    let edit_contexts = if phase == "plan" || optional_str(args, "detail")? == Some("full") {
+        let edit_seeds = seeds.iter().copied().take(4).collect::<Vec<_>>();
+        edit_contexts(state, &edit_seeds)?
+    } else {
+        Vec::new()
+    };
     let data_flow = data_flow_evidence(state, &seeds, args)?;
     Ok(ContextEvidence {
         retrieval,

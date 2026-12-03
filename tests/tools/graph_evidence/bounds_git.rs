@@ -114,6 +114,60 @@ fn verified_change_summarizes_heavy_sections_and_full_detail_restores_them() {
 
 #[cfg(feature = "git")]
 #[test]
+fn verified_change_blocks_a_new_finding_with_a_witness_and_reviews_inherited_findings() {
+    let fixture = GitFixture::new();
+    fixture.write("src/old.js", "export function old() { try {} catch {} }\n");
+    fixture.write("src/current.js", "export const current = 0;\n");
+    fixture.commit("baseline");
+    fixture.write("src/current.js", "export const current = 1;\n");
+    fixture.commit("selected change");
+    fixture.write(
+        "src/current.js",
+        "export const current = 2;\nfetch('/data');\n",
+    );
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let scoped = call(
+        &mut engine,
+        "verified_change",
+        json!({
+            "task": "verify the committed change", "phase": "verify", "base_ref": "HEAD~1", "head_ref": "HEAD",
+            "duplicate_ratchet": false,
+        }),
+    );
+    assert_eq!(scoped["verdict"], "REVIEW", "{scoped}");
+    assert_eq!(scoped["audit"]["debt"]["counts"]["new"], 0, "{scoped}");
+    assert!(
+        scoped["blockers"].as_array().unwrap().is_empty(),
+        "{scoped}"
+    );
+    let worktree = call(
+        &mut engine,
+        "verified_change",
+        json!({
+            "task": "verify the worktree", "phase": "verify", "duplicate_ratchet": false,
+        }),
+    );
+    assert_eq!(worktree["verdict"], "BLOCKED", "{worktree}");
+    assert_eq!(
+        worktree["blocker_evidence"][0]["findings"][0]["rule"], "runtime.floating_promise",
+        "{worktree}"
+    );
+    assert_eq!(
+        worktree["blocker_evidence"][0]["findings"][0]["file"], "src/current.js",
+        "{worktree}"
+    );
+    assert_eq!(
+        worktree["blocker_evidence"][0]["findings"][0]["line"], 2,
+        "{worktree}"
+    );
+    assert!(
+        worktree["audit"]["debt"].get("findings").is_none(),
+        "{worktree}"
+    );
+}
+
+#[cfg(feature = "git")]
+#[test]
 fn a_plan_summary_groups_contract_files_and_leaves_planned_stubs_unnamed() {
     let fixture = GitFixture::new();
     fixture.write(

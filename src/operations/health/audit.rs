@@ -5,6 +5,14 @@ use blazingly_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    audit_at(state, args, None)
+}
+
+pub(in crate::operations) fn audit_at(
+    state: &RepositoryState,
+    args: &Value,
+    candidate_ref: Option<&str>,
+) -> Result<Value, String> {
     let max = usize::try_from(optional_u64(args, "max_findings")?.unwrap_or(30))
         .map_err(|_| "max_findings is too large".to_owned())?;
     let (category, min_severity) = validate_options(args)?;
@@ -57,7 +65,7 @@ pub(in crate::operations) fn audit(state: &RepositoryState, args: &Value) -> Res
         || !diagnostics.is_empty()
         || test_report["status"] == "FAIL"
         || thin;
-    let debt = debt::debt(state, args, max, &runtime_report)?;
+    let debt = debt::debt(state, args, max, candidate_ref)?;
     let mut report = json!({
         "status": if reviewing {"REVIEW"} else {"PASS"},
         "execution": {"status": "COMPLETE"},

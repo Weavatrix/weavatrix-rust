@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 2.17.19 - 2026-12-03
+
+- Bind the handler of each method in Bun-style route tables and share the
+  binding with cross-repository HTTP contract filters. An unresolved method
+  value yields an incomplete trace at the registration site.
+- Select changed Bun E2E and integration suites, recognize Swift and C/C++
+  naming conventions, and use module mentions only when stronger evidence
+  for the changed file is unavailable. Report when the output cap cuts suites.
+- Compare health findings against the requested Git revisions in
+  `verified_change`. Existing and uncomparable findings request review.
+  New findings include compact file and line witnesses in `blocker_evidence`.
+
 ## 2.17.18 - 2026-11-30
 
 - n8n_context now shows the selected node's own definition on a real n8n

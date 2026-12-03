@@ -1,6 +1,6 @@
 use super::AnalysisState;
 use crate::analyzer::imports::{ImportSources, resolve as resolve_imports};
-use crate::analyzer::references::{Scope, resolve as resolve_references};
+use crate::analyzer::references::{Scope, resolve as resolve_references, resolve_route_handlers};
 use crate::analyzer::support::{locator_key, parsed_provenance};
 use crate::language::{Language, SymbolLocator};
 use crate::model::Result;
@@ -99,6 +99,12 @@ impl AnalysisState {
             &mut self.graph,
             &scope,
             std::mem::take(&mut self.pending_references),
+        )?;
+        resolve_route_handlers(
+            &mut self.graph,
+            &scope,
+            &self.script_default_members,
+            std::mem::take(&mut self.pending_route_handlers),
         )?;
         self.resolve_web3_bindings()
     }

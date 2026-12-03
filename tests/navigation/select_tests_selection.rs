@@ -184,6 +184,68 @@ fn python_and_go_conventions_select_by_name() {
 }
 
 #[test]
+fn changed_bun_suites_win_and_weak_name_mentions_stay_out_when_evidence_exists() {
+    let fixture = Fixture::new();
+    fixture.write("src/query/change.js", "export const change = () => 1;\n");
+    for suffix in ["e2e", "itest"] {
+        fixture.write(
+            &format!("src/query/__test__/change.{suffix}.js"),
+            "import { change } from '../change.js';\ntest('change', change);\n",
+        );
+    }
+    fixture.write("tests/weak.test.js", "test('query', () => 1);\n");
+    fixture.write("tests/test_change.py", "def test_other(): pass\n");
+    fixture.write("tests/swift/ParserTests.swift", "func testParse() {}\n");
+    fixture.write("tests/cpp/parser_test.cpp", "void test_parse() {}\n");
+    fixture.write("src/Parser.swift", "func parse() {}\n");
+    fixture.write("src/parser.cpp", "void parse() {}\n");
+    let mut engine = Weavatrix::open(&fixture.root).unwrap();
+    let call = |engine: &mut Weavatrix, args| tools::call(engine, "select_tests", args).unwrap();
+    let report = call(
+        &mut engine,
+        json!({
+            "files": ["src/query/change.js", "src/query/__test__/change.e2e.js"], "max_tests": 1
+        }),
+    );
+    assert_eq!(
+        report["tests"][0]["path"], "src/query/__test__/change.e2e.js",
+        "{report}"
+    );
+    assert_eq!(
+        report["tests"][0]["reasons"][0]["kind"], "changed_test",
+        "{report}"
+    );
+    assert!(
+        report["limits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|limit| limit == "max_tests"),
+        "{report}"
+    );
+    let report = call(
+        &mut engine,
+        json!({"files": ["src/query/change.js", "src/Parser.swift", "src/parser.cpp"]}),
+    );
+    let listed = report["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["path"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(listed.len(), 4, "{report}");
+    assert!(
+        listed.contains(&"src/query/__test__/change.itest.js"),
+        "{report}"
+    );
+    assert!(
+        listed.contains(&"tests/swift/ParserTests.swift"),
+        "{report}"
+    );
+    assert!(listed.contains(&"tests/cpp/parser_test.cpp"), "{report}");
+}
+
+#[test]
 fn a_test_that_names_the_parent_module_is_selected_without_an_import_edge() {
     let fixture = Fixture::new();
     fixture.write(

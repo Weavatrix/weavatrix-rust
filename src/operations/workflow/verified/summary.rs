@@ -15,6 +15,8 @@ pub(super) const HEAVY: &[&str] = &[
     "audit",
     "duplicates",
     "apiContract",
+    "retrieval",
+    "dataFlow",
 ];
 
 const ROWS: usize = 5;
@@ -75,6 +77,8 @@ pub(super) fn apply(report: &mut Value, full: &BTreeSet<&'static str>) -> Result
             "architecture" => architecture(section),
             "audit" => audit(section),
             "duplicates" => duplicates(section),
+            "retrieval" => summary_head(section, "selected", ROWS),
+            "dataFlow" => summary_head(section, "edges", 8),
             _ => keep_evidence(section, &["status", "verdict"]),
         };
         // A section the summary leaves as it was (a PLANNED or SKIPPED stub)
@@ -95,6 +99,19 @@ pub(super) fn apply(report: &mut Value, full: &BTreeSet<&'static str>) -> Result
         );
     }
     Ok(())
+}
+
+fn summary_head(section: &Value, key: &str, max: usize) -> Value {
+    let mut out = section.clone();
+    if let Some(object) = out.as_object_mut()
+        && object
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.len() > max)
+    {
+        head(object, key, max);
+    }
+    out
 }
 
 fn impact(section: &Value) -> Result<Value, String> {
@@ -194,11 +211,27 @@ fn audit(section: &Value) -> Value {
     for (key, value) in section.as_object().into_iter().flatten() {
         if key.ends_with("_report") {
             out.insert(key.clone(), report_counts(value));
+        } else if key == "debt" {
+            let mut debt = value.clone();
+            if let Some(object) = debt.as_object_mut() {
+                object.remove("findings");
+            }
+            out.insert(key.clone(), debt);
+        } else if key == "scope" {
+            let scope = ["production_files", "test_files", "classified_files"]
+                .into_iter()
+                .filter_map(|name| {
+                    value
+                        .get(name)
+                        .map(|count| (name.to_owned(), count.clone()))
+                })
+                .collect::<Map<String, Value>>();
+            out.insert(key.clone(), Value::Object(scope));
         } else {
             out.insert(key.clone(), value.clone());
         }
     }
-    head(&mut out, "findings", 10);
+    head(&mut out, "findings", ROWS);
     Value::Object(out)
 }
 

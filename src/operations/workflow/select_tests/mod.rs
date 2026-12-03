@@ -63,6 +63,7 @@ pub(in crate::operations) fn select_tests(
             selected.record(file, json!({"kind": "changed_test", "via": file}), 0);
             continue;
         }
+        let previous = selected.strong_reasons();
         signals::in_file_tests(state, &symbols, &mut selected, file);
         signals::by_name(&suites, &mut selected, file);
         let dispatch = dispatch::analyze(state, &symbols, file, depth, max_nodes * 4);
@@ -78,11 +79,16 @@ pub(in crate::operations) fn select_tests(
             unindexed.push(file.clone());
         }
         signals::by_dispatch_key(&suites, &mut selected, file, &dispatch);
-        signals::by_module_mention(&suites, &mut selected, file);
+        if selected.strong_reasons() == previous {
+            signals::by_module_mention(&suites, &mut selected, file);
+        }
         record_keys(&mut keys, file, dispatch);
     }
 
     let ranked = selected.rank(max_tests);
+    if ranked.tests.len() < ranked.selected_total || ranked.weak_tests.len() < ranked.weak_total {
+        cuts.insert("max_tests");
+    }
     let complete = cuts.is_empty();
     Ok(json!({
         "status": if complete { "COMPLETE" } else { "INCOMPLETE" },

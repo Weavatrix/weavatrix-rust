@@ -132,14 +132,21 @@ impl LanguageAdapter for TokenizedAdapter {
 
     fn parse(&self, source: SourceFile<'_>) -> Result<FileFacts> {
         let mut parsed = weavatrix_parse::extract(source.text, self.parse);
-        let tokens = if is_script(self.parse) {
-            let tokens = weavatrix_parse::tokenize_lite(source.text, self.parse);
-            script::repair(&mut parsed, source.text, self.parse, &tokens);
-            tokens
+        let script = is_script(self.parse);
+        let tokens = if script {
+            weavatrix_parse::tokenize_lite(source.text, self.parse)
         } else {
             Vec::new()
         };
-        let mut facts = convert::convert(&parsed, source.path, source.text, self.parse, &tokens);
+        let routes = script.then(|| script::repair(&mut parsed, source.text, self.parse, &tokens));
+        let mut facts = convert::convert(
+            &parsed,
+            source.path,
+            source.text,
+            self.parse,
+            &tokens,
+            routes.as_ref(),
+        );
         if matches!(
             self.parse,
             weavatrix_parse::Language::Markdown | weavatrix_parse::Language::Mdx

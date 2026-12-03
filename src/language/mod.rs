@@ -171,6 +171,16 @@ pub struct BoundEdgeFact {
     pub detail: String,
 }
 
+/// Evidence attached to one method entry in a script route table.
+#[derive(Debug)]
+pub struct RouteHandlerFact {
+    pub registration: SourceSpan,
+    pub handler: Option<ReferenceFact>,
+}
+
+pub(crate) const ROUTE_TABLE_REGISTRATION: &str = "method entry in a script route table";
+pub(crate) const HANDLED_BY: &str = "handled_by";
+
 #[derive(Debug, Default)]
 pub struct FileFacts {
     pub symbols: Vec<SymbolFact>,
@@ -185,6 +195,8 @@ pub struct FileFacts {
     pub reexports: Vec<ImportFact>,
     /// Declarations of one item that only exclusive `#[cfg]` attributes separate, in source order.
     pub variants: Vec<Vec<SymbolLocator>>,
+    pub route_handlers: Vec<RouteHandlerFact>,
+    pub script_default_members: std::collections::BTreeMap<String, String>,
 }
 
 pub trait LanguageAdapter: Send + Sync {

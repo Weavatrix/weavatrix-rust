@@ -4,7 +4,7 @@
 use super::dispatch::{Dispatch, FileSymbols};
 use super::rank::Selected;
 use crate::engine::RepositoryState;
-use crate::operations::health::is_test_suite;
+use crate::operations::health::{is_test_suite, script_suite_stem};
 use blazingly_json::json;
 use std::path::Path;
 use weavatrix_graph::{AttributeValue, NodeKind};
@@ -47,8 +47,11 @@ pub(super) fn by_name(suites: &Suites, selected: &mut Selected, file: &str) {
     let Some(stem) = module_stem(file) else {
         return;
     };
+    let family = language_family(file);
     for suite in &suites.0 {
-        if test_stem(&suite.path).is_some_and(|candidate| candidate == stem) {
+        if language_family(&suite.path) == family
+            && test_stem(&suite.path).is_some_and(|candidate| candidate == stem)
+        {
             selected.record(
                 &suite.path,
                 json!({"kind": "name_convention", "via": file}),
@@ -201,21 +204,46 @@ fn module_stem(path: &str) -> Option<String> {
 /// stripped: `init.test` -> `init`, `test_init` -> `init`, `init_test` -> `init`.
 fn test_stem(path: &str) -> Option<String> {
     let stem = module_stem(path)?;
-    for marker in [".test", ".spec"] {
-        if let Some(prefix) = stem.split(marker).next()
-            && prefix != stem
-        {
-            return (!prefix.is_empty()).then(|| prefix.to_owned());
-        }
+    if language_family(path) == "script"
+        && let Some(prefix) = script_suite_stem(&stem)
+    {
+        return Some(prefix.to_owned());
+    }
+    if language_family(path) == "swift" {
+        return stem
+            .strip_suffix("tests")
+            .or_else(|| stem.strip_suffix("test"))
+            .filter(|prefix| !prefix.is_empty())
+            .map(str::to_owned);
     }
     if let Some(rest) = stem.strip_prefix("test_") {
         return (!rest.is_empty()).then(|| rest.to_owned());
     }
-    if let Some(rest) = stem.strip_suffix("_test") {
+    if let Some(rest) = stem
+        .strip_suffix("_test")
+        .or_else(|| stem.strip_suffix("_tests"))
+    {
         return (!rest.is_empty()).then(|| rest.to_owned());
     }
     path.replace('\\', "/")
         .to_ascii_lowercase()
-        .contains("/__tests__/")
+        .split('/')
+        .any(|part| part == "__tests__")
         .then_some(stem)
+}
+
+fn language_family(path: &str) -> String {
+    let extension = Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => "script".to_owned(),
+        "py" | "pyi" => "python".to_owned(),
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" | "ixx" | "cppm" => {
+            "native".to_owned()
+        }
+        _ => extension,
+    }
 }

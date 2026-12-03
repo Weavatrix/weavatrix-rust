@@ -1,6 +1,9 @@
 use super::AnalysisState;
+use crate::analyzer::references::PendingReference;
 use crate::analyzer::support::{locator_key, parsed_provenance, sanitize_id};
-use crate::language::{BoundEdgeFact, DomainFact};
+use crate::language::{
+    BoundEdgeFact, DomainFact, Language, ROUTE_TABLE_REGISTRATION, RouteHandlerFact,
+};
 use crate::model::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{Edge, Node, NodeId, NodeKind};
@@ -11,8 +14,23 @@ impl AnalysisState {
         file_id: &NodeId,
         extractor: &'static str,
         domains: Vec<DomainFact>,
+        handlers: Vec<RouteHandlerFact>,
         local_symbols: &BTreeMap<(NodeKind, String, u32, u32), NodeId>,
     ) -> Result<()> {
+        let handlers = handlers
+            .into_iter()
+            .map(|fact| {
+                (
+                    (
+                        fact.registration.start.line,
+                        fact.registration.start.column,
+                        fact.registration.end.line,
+                        fact.registration.end.column,
+                    ),
+                    fact.handler,
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         for fact in domains {
             let source = fact
                 .owner
@@ -36,8 +54,34 @@ impl AnalysisState {
                         .with_span(fact.span.clone()),
                 )?;
             }
-            let provenance = parsed_provenance(extractor, Some(fact.span))?
-                .with_detail("domain evidence extracted from source");
+            let key = (
+                fact.span.start.line,
+                fact.span.start.column,
+                fact.span.end.line,
+                fact.span.end.column,
+            );
+            let registration = (fact.relation == weavatrix_graph::EdgeKind::Exposes)
+                .then(|| handlers.get(&key))
+                .flatten();
+            if let Some(Some(handler)) = registration {
+                let mut reference = handler.clone();
+                // This span joins the binding to exactly one exposure even
+                // when another file registers the same method and path.
+                reference.span.clone_from(&fact.span);
+                self.pending_route_handlers.push(PendingReference {
+                    source: id.clone(),
+                    source_path: fact.span.file.clone(),
+                    language: Language::JavaScript,
+                    extractor,
+                    reference,
+                });
+            }
+            let detail = if registration.is_some() {
+                ROUTE_TABLE_REGISTRATION
+            } else {
+                "domain evidence extracted from source"
+            };
+            let provenance = parsed_provenance(extractor, Some(fact.span))?.with_detail(detail);
             self.graph
                 .add_edge(Edge::new(source, id, fact.relation, provenance))?;
         }

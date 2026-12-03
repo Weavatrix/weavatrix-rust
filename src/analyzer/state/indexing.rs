@@ -49,7 +49,13 @@ impl AnalysisState {
             mounts: _,
             reexports,
             variants,
+            route_handlers,
+            script_default_members,
         } = *facts;
+        if !script_default_members.is_empty() {
+            self.script_default_members
+                .insert(relative.clone(), script_default_members);
+        }
         self.diagnostics.extend(diagnostics);
         let local_symbols = self.add_symbols(&relative, &file_id, &language, extractor, symbols)?;
         self.add_variants(&relative, &language, variants, &local_symbols);
@@ -63,7 +69,7 @@ impl AnalysisState {
                 import: reexport,
             });
         }
-        self.add_domains(&file_id, extractor, domains, &local_symbols)?;
+        self.add_domains(&file_id, extractor, domains, route_handlers, &local_symbols)?;
         self.add_bound_edges(extractor, bound_edges, &local_symbols)?;
         self.collect_references(
             &relative,

@@ -1,5 +1,9 @@
 //! Member calls on a whole imported JavaScript or TypeScript module.
 
+mod route;
+
+pub(in crate::analyzer) use route::resolve_route_handlers;
+
 use super::{PendingReference, Resolution, Scope, single, unique_in_file};
 use crate::language::Language;
 use std::collections::BTreeSet;

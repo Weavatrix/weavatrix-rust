@@ -14,7 +14,7 @@ pub(super) fn build_checks(
     Ok(VerificationChecks {
         graph_baseline: graph_baseline(state, phase, base_ref, args)?,
         architecture: architecture(state, phase, task, files)?,
-        audit: audit(state, phase, base_ref)?,
+        audit: audit(state, phase, base_ref, args)?,
         duplicates: duplicates(state, phase, args)?,
         api_contract: api_contract(state, args)?,
     })
@@ -40,11 +40,17 @@ fn graph_baseline(
     }))
 }
 
-fn audit(state: &RepositoryState, phase: &str, base_ref: &str) -> Result<Value, String> {
+fn audit(
+    state: &RepositoryState,
+    phase: &str,
+    base_ref: &str,
+    args: &Value,
+) -> Result<Value, String> {
     if phase == "verify" {
-        crate::operations::health::audit(
+        crate::operations::health::audit_at(
             state,
             &json!({"max_findings": 50, "base_ref": base_ref, "debt": "new"}),
+            optional_str(args, "head_ref")?,
         )
     } else {
         Ok(json!({"status": "PLANNED", "baseline": base_ref}))
