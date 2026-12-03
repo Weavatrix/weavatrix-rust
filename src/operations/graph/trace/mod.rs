@@ -1,5 +1,6 @@
 //! Exact endpoint lookup and bounded execution-path tracing.
 
+mod budget;
 mod execution;
 mod handler;
 mod lookup;
@@ -18,6 +19,15 @@ use lookup::{
 use weavatrix_graph::NodeIndex;
 
 pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> {
+    let limit = crate::operations::token_budget::requested(args)?;
+    let mut response = trace(state, args)?;
+    if let Some(limit) = limit {
+        budget::apply(&mut response, limit)?;
+    }
+    Ok(response)
+}
+
+fn trace(state: &RepositoryState, args: &Value) -> Result<Value, String> {
     let path = normalize_path(crate::operations::arg_str(args, "path")?);
     let method = optional_str(args, "method")?.map(normalize_method);
     let match_mode = path_match(args)?;
@@ -76,13 +86,16 @@ pub fn endpoint(state: &RepositoryState, args: &Value) -> Result<Value, String> 
     let default_nodes = if compact_route { 12 } else { 30 };
     let max_nodes =
         usize::try_from(arg_u64(args, "max_nodes").unwrap_or(default_nodes)).unwrap_or(30);
-    let walk = execution_path(
+    let mut walk = execution_path(
         state,
         endpoint_index,
         &resolution,
         &sources,
         (depth, max_nodes.max(1)),
     );
+    if args.get("token_budget").is_some() {
+        walk.prioritize_chain(state, &resolution);
+    }
     report(
         state,
         args,

@@ -26,6 +26,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
             "query_graph",
             "read_source",
             "search_code",
+            "trace_endpoint",
         ],
         (true, false) => &[
             "context_bundle",
@@ -34,6 +35,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
             "query_graph",
             "read_source",
             "search_code",
+            "trace_endpoint",
         ],
         (false, true) => &[
             "context_bundle",
@@ -44,6 +46,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
             "graph_diff",
             "query_graph",
             "read_source",
+            "trace_endpoint",
         ],
         (false, false) => &[
             "architecture_inventory",
@@ -51,6 +54,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
             "context_bundle",
             "query_graph",
             "read_source",
+            "trace_endpoint",
         ],
     }
 }
@@ -184,12 +188,20 @@ pub(crate) fn fit_with_companion(
     let Some(budget) = budget else {
         return;
     };
-    let target = budget.saturating_sub(reserve(budget)).max(1);
+    let target = room(budget);
     let mut dropped = 0usize;
     for pointer in pointers {
         let paired = companion.and_then(|(main, paired)| (*pointer == main).then_some(paired));
         dropped += fit_array(report, target, pointer, paired);
     }
+    receipt(report, budget, dropped);
+}
+
+pub(crate) fn room(budget: usize) -> usize {
+    budget.saturating_sub(reserve(budget)).max(1)
+}
+
+pub(crate) fn receipt(report: &mut Value, budget: usize, dropped: usize) {
     let estimated = estimate(report);
     if let Some(object) = report.as_object_mut() {
         object.insert(
@@ -237,7 +249,12 @@ pub(crate) fn finalize(report: &mut Value) {
 
 /// Halving keeps the number of full re-estimates logarithmic in the array
 /// length; the final single-item steps make the cut close to minimal.
-fn fit_array(report: &mut Value, budget: usize, pointer: &str, companion: Option<&str>) -> usize {
+pub(crate) fn fit_array(
+    report: &mut Value,
+    budget: usize,
+    pointer: &str,
+    companion: Option<&str>,
+) -> usize {
     let mut dropped = 0usize;
     while estimate(report) > budget {
         let Some(items) = report.pointer_mut(pointer).and_then(Value::as_array_mut) else {

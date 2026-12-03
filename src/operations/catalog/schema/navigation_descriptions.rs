@@ -57,6 +57,12 @@ pub(super) fn navigation_field(tool: &str, name: &str) -> Option<Value> {
             "type": "string",
             "description": "Deprecated alias of files:[target]; an error when both disagree"
         })),
+        ("select_tests", "detail") => Some(json!({
+            "type": "string",
+            "enum": ["candidates", "plan"],
+            "default": "candidates",
+            "description": "plan returns five tests by default with static call witnesses and unresolved symbols; candidates keeps the broader file and naming evidence"
+        })),
         ("list_communities" | "get_community", "view") => Some(json!({
             "type": "string",
             "enum": ["subsystems", "connectivity"],

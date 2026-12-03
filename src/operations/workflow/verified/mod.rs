@@ -47,7 +47,11 @@ pub(in crate::operations) fn verified_change(
     let base_ref = optional_str(args, "base_ref")?
         .or(optional_str(args, "base")?)
         .unwrap_or("HEAD");
-    let impact = super::change::change_impact_unchecked(state, &impact_arguments(args))?;
+    let (impact, plan) = super::change::analyze(
+        state,
+        &impact_arguments(args),
+        Some(super::change::PlanBounds::default()),
+    )?;
     let files = impact["changed_files"]
         .as_array()
         .into_iter()
@@ -57,7 +61,7 @@ pub(in crate::operations) fn verified_change(
         .collect::<Vec<_>>();
     let context = build_context(state, phase, task, &files, &impact, args)?;
     let checks = build_checks(state, phase, base_ref, task, &files, args)?;
-    let tests = build_test_evidence(&impact, args)?;
+    let tests = build_test_evidence(plan, args)?;
     let assessment = assess(phase, &files, &checks, &tests);
 
     // The verdict above read the complete checks; only the answer is bounded.

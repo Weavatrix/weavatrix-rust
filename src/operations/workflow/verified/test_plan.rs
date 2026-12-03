@@ -1,10 +1,18 @@
 use super::model::TestEvidence;
 use crate::operations::optional_bool;
 use blazingly_json::{Value, json};
-use std::collections::BTreeSet;
 
-pub(super) fn build_test_evidence(impact: &Value, args: &Value) -> Result<TestEvidence, String> {
-    let suggested = suggested_tests(impact);
+pub(super) fn build_test_evidence(
+    plan: Option<Value>,
+    args: &Value,
+) -> Result<TestEvidence, String> {
+    let plan = plan.unwrap_or(Value::Null);
+    let suggested = plan["tests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["path"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
     let requested = requested_tests(args)?;
     if optional_bool(args, "run_tests")?.unwrap_or(false) {
         return Err(
@@ -21,6 +29,7 @@ pub(super) fn build_test_evidence(impact: &Value, args: &Value) -> Result<TestEv
         "state": "COMPLETE",
         "requested": requested,
         "suggested_files": suggested,
+        "selection": plan,
         "execution": {
             "present": false,
             "reason": reason
@@ -49,29 +58,4 @@ fn requested_tests(args: &Value) -> Result<Vec<String>, String> {
         })
         .transpose()
         .map(Option::unwrap_or_default)
-}
-
-fn suggested_tests(impact: &Value) -> Vec<String> {
-    impact["impacted_nodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|node| {
-            node["span"]["file"]
-                .as_str()
-                .or_else(|| node["source_file"].as_str())
-        })
-        .filter(|path| {
-            let lower = path.to_ascii_lowercase();
-            lower.contains("/test")
-                || lower.contains("\\test")
-                || lower.contains(".test.")
-                || lower.contains(".spec.")
-                || lower.ends_with("_test.go")
-        })
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .take(30)
-        .collect()
 }

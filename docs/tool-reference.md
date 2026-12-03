@@ -88,6 +88,8 @@ schemas are authoritative.
   findings and incomplete comparisons request review. A compact verification
   skips edit excerpts. Use `detail: "full"` to include them or request
   `retrieval` and `dataFlow` as individual sections.
+  `tests.selection` reuses the same revision diff and graphs for a short
+  test plan. It shows static call evidence and any changes without a witness.
 - `prepare_change`, `graph_diff`: relevant rules and structural change.
   A symbol id encodes its start line, so `graph_diff`, `change_impact`
   and `perf_attribution` pair what only one side has by file, kind and the
@@ -110,8 +112,11 @@ schemas are authoritative.
   stronger evidence and introduce a suite only when stronger evidence
   for that changed file is unavailable. `limits` includes `max_tests`
   when the answer cuts either suite list.
+  Use `detail: "plan"` for changed suites and callers of changed declarations.
+  The plan defaults to five tests and shows changes without a static witness.
+  The default `detail: "candidates"` keeps the wider file-based candidates.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
-  accept `token_budget`, as do `context_bundle`, `query_graph`,
+  accept `token_budget`, as do `context_bundle`, `query_graph`, `trace_endpoint`,
   `architecture_inventory`, and the available Git read operations. `search_code`
   keeps a resident content index for the process. The first search builds it
   and reports `backend: liveindex`; later searches read that index. A `glob`

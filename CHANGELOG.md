@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 2.17.21 - 2026-12-03
+
+- Add a compact `select_tests` plan with revision-bound static call paths
+  and explicit gaps. Reuse the same plan in `verified_change`.
+- Apply `token_budget` to `trace_endpoint`, keeping the registration and
+  resolved handler and prioritizing one static call chain.
+
 ## 2.17.20 - 2026-12-03
 
 - Preserve Bun route aliases ending in a slash and inventory direct route

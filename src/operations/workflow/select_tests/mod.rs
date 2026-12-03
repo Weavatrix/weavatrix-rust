@@ -37,9 +37,15 @@ pub(in crate::operations) fn select_tests(
             "max_nodes",
             "max_tests",
             "precision",
+            "detail",
         ],
     )?;
     crate::operations::require_graph_precision(args)?;
+    match optional_str(args, "detail")?.unwrap_or("candidates") {
+        "plan" => return change::plan_only(state, args),
+        "candidates" => {}
+        _ => return Err("detail must be candidates or plan".to_owned()),
+    }
     // A base written `A..B` is base `A` with head_ref `B`.
     let expanded = crate::operations::history::expand_range_args(args)?;
     let args = expanded.as_ref().unwrap_or(args);

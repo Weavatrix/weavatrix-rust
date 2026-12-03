@@ -8,6 +8,7 @@ mod kind;
 mod present;
 mod radius;
 mod revisions;
+mod selection;
 mod symbols;
 mod texts;
 mod walk;
@@ -29,6 +30,7 @@ pub(super) const CHANGE_IMPACT_KEYS: &[&str] = &[
 
 pub(super) use files::{explicit_changed_files, worktree_changes};
 pub(super) use present::bound as bound_impact;
+pub(super) use selection::{PlanBounds, plan_only};
 
 pub(in crate::operations) fn change_impact(
     state: &RepositoryState,
@@ -44,8 +46,81 @@ pub(super) fn change_impact_unchecked(
     state: &RepositoryState,
     args: &Value,
 ) -> Result<Value, String> {
+    analyze(state, args, None).map(|(impact, _)| impact)
+}
+
+pub(super) fn analyze(
+    state: &RepositoryState,
+    args: &Value,
+    plan: Option<PlanBounds>,
+) -> Result<(Value, Option<Value>), String> {
     crate::operations::require_graph_precision(args)?;
-    // A base written `A..B` is base `A` with head_ref `B`.
+    let scope = load_scope(state, args)?;
+    let candidate = scope.head.as_ref().unwrap_or(state.graph());
+    let origin = if scope.baseline.is_some() {
+        scope.base_ref.as_str()
+    } else {
+        "unavailable"
+    };
+    let test_plan = plan.map(|bounds| selection::build(candidate, &scope, bounds));
+    let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(2)).unwrap_or(2);
+    let max = usize::try_from(optional_u64(args, "max_nodes")?.unwrap_or(40)).unwrap_or(40);
+    let (impacts, witnesses, walk_partial) = walk::walk_seeds(
+        scope.baseline.as_ref(),
+        candidate,
+        &scope.seeds,
+        origin,
+        &scope.head_ref,
+        depth,
+        max,
+    );
+    let evidence = if scope.unresolved.is_empty() && !walk_partial {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let granularity = if scope.seeds.iter().any(|item| item.coarse) || scope.coarse_fallback {
+        "file"
+    } else {
+        "symbol"
+    };
+    Ok((
+        json!({
+            "status": "COMPLETE",
+            "execution_status": "OK",
+            "evidence_completeness": evidence,
+            "stop_reason": stop_reason(&scope.unresolved, walk_partial),
+            "granularity": granularity,
+            "baseline": {"revision": origin, "available": scope.baseline.is_some()},
+            "candidate": {"revision": scope.head_ref},
+            "changed_files": scope.changed,
+            "changed_symbols": scope.seeds.iter().map(symbols::to_json).collect::<Vec<_>>(),
+            "unresolved_seeds": scope.unresolved,
+            "impact_witnesses": witnesses,
+            "impacted_nodes": impacts,
+            "documentation": crate::operations::diagram::affected(state, &scope.changed, &impacts),
+            "git": scope.git,
+            "change_basis": change_basis(&scope.seeds),
+            "precision": "graph",
+            "semantic_precision": "BOUNDED_STATIC"
+        }),
+        test_plan,
+    ))
+}
+
+struct Scope {
+    baseline: Option<Graph>,
+    head: Option<Graph>,
+    base_ref: String,
+    head_ref: String,
+    changed: Vec<String>,
+    git: Value,
+    unresolved: Vec<Value>,
+    seeds: Vec<symbols::SymbolChange>,
+    coarse_fallback: bool,
+}
+
+fn load_scope(state: &RepositoryState, args: &Value) -> Result<Scope, String> {
     let expanded = crate::operations::history::expand_range_args(args)?;
     let args = expanded.as_ref().unwrap_or(args);
     let explicit_head = optional_str(args, "head_ref")?;
@@ -57,8 +132,6 @@ pub(super) fn change_impact_unchecked(
     } else {
         files::worktree_changes(state, args, requested)?
     };
-    let depth = usize::try_from(optional_u64(args, "depth")?.unwrap_or(2)).unwrap_or(2);
-    let max = usize::try_from(optional_u64(args, "max_nodes")?.unwrap_or(40)).unwrap_or(40);
     let base_ref = optional_str(args, "base_ref")?
         .or(optional_str(args, "base")?)
         .unwrap_or("HEAD");
@@ -71,11 +144,6 @@ pub(super) fn change_impact_unchecked(
     };
     let candidate = owned_head.as_ref().unwrap_or(state.graph());
     let head_rev = explicit_head.unwrap_or("WORKTREE");
-    let origin = if baseline.is_some() {
-        base_ref
-    } else {
-        "unavailable"
-    };
     let mut texts = texts::FileTexts::new();
     revisions::load_texts(state, &changed, base_ref, head_rev, &mut texts);
     let file_query = args.get("files").is_some() || args.get("target").is_some();
@@ -86,45 +154,18 @@ pub(super) fn change_impact_unchecked(
         &mut texts,
         file_query,
     );
-    let (impacts, witnesses, walk_partial) = walk::walk_seeds(
-        baseline.as_ref(),
-        candidate,
-        &seeds,
-        origin,
-        head_rev,
-        depth,
-        max,
-    );
     mark_missing(&changed, candidate, baseline.as_ref(), &mut unresolved);
-    let evidence = if unresolved.is_empty() && !walk_partial {
-        "COMPLETE"
-    } else {
-        "INCOMPLETE"
-    };
-    let granularity = if seeds.iter().any(|item| item.coarse) || coarse_fallback {
-        "file"
-    } else {
-        "symbol"
-    };
-    Ok(json!({
-        "status": "COMPLETE",
-        "execution_status": "OK",
-        "evidence_completeness": evidence,
-        "stop_reason": stop_reason(&unresolved, walk_partial),
-        "granularity": granularity,
-        "baseline": {"revision": origin, "available": baseline.is_some()},
-        "candidate": {"revision": head_rev},
-        "changed_files": changed,
-        "changed_symbols": seeds.iter().map(symbols::to_json).collect::<Vec<_>>(),
-        "unresolved_seeds": unresolved,
-        "impact_witnesses": witnesses,
-        "impacted_nodes": impacts,
-        "documentation": crate::operations::diagram::affected(state, &changed, &impacts),
-        "git": git,
-        "change_basis": change_basis(&seeds),
-        "precision": "graph",
-        "semantic_precision": "BOUNDED_STATIC"
-    }))
+    Ok(Scope {
+        baseline,
+        head: owned_head,
+        base_ref: base_ref.to_owned(),
+        head_ref: head_rev.to_owned(),
+        changed,
+        git,
+        unresolved,
+        seeds,
+        coarse_fallback,
+    })
 }
 
 fn change_basis(seeds: &[symbols::SymbolChange]) -> &'static str {

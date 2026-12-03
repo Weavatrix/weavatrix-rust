@@ -29,6 +29,8 @@ mod select_tests_dispatch;
 mod select_tests_selection;
 #[path = "javascript/sources.rs"]
 mod sources;
+#[path = "navigation/test_plan/mod.rs"]
+mod test_plan;
 #[path = "navigation/trace_endpoint/mod.rs"]
 mod trace_endpoint;
 #[path = "navigation/typed_contract_trace.rs"]

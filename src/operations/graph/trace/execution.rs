@@ -3,7 +3,7 @@ use super::lookup::is_structural;
 use crate::engine::RepositoryState;
 use crate::operations::arg_u64;
 use blazingly_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{EdgeIndex, EdgeKind, GraphView, NodeIndex, NodeKind};
 
 /// The bounded walk: rows, edges between them, and how many reachable nodes
@@ -18,6 +18,58 @@ pub(super) struct Walk {
 impl Walk {
     pub(super) fn omitted(&self) -> usize {
         self.skipped.len()
+    }
+
+    /// Give the earliest available call chain priority over its siblings
+    /// when a budget trims the suffix of the list.
+    pub(super) fn prioritize_chain(&mut self, state: &RepositoryState, resolution: &Resolution) {
+        let Some(first) = self.ordered.first() else {
+            return;
+        };
+        let roots = std::iter::once(*first).chain(
+            resolution
+                .handlers
+                .iter()
+                .copied()
+                .filter(|node| self.seen.contains(node)),
+        );
+        let mut prefix = roots.collect::<Vec<_>>();
+        let mut used = prefix.iter().copied().collect::<BTreeSet<_>>();
+        let order = self
+            .ordered
+            .iter()
+            .enumerate()
+            .map(|(offset, node)| (*node, offset))
+            .collect::<BTreeMap<_, _>>();
+        let seed = resolution
+            .handlers
+            .first()
+            .or(resolution.inline_calls.first());
+        let Some(mut caller) = seed.copied().filter(|node| self.seen.contains(node)) else {
+            return;
+        };
+        if used.insert(caller) {
+            prefix.push(caller);
+        }
+        while let Some(next) = state
+            .graph()
+            .outgoing_edges(caller)
+            .filter(|edge| self.edges.contains(edge))
+            .filter_map(|edge| call_target(state, state.graph().edge_at(edge)?))
+            .filter(|target| !used.contains(target))
+            .min_by_key(|target| order[target])
+        {
+            prefix.push(next);
+            used.insert(next);
+            caller = next;
+        }
+        prefix.extend(
+            self.ordered
+                .iter()
+                .copied()
+                .filter(|node| !used.contains(node)),
+        );
+        self.ordered = prefix;
     }
 
     fn push(&mut self, index: NodeIndex, max_nodes: usize) -> bool {

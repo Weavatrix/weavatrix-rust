@@ -135,6 +135,7 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "max_nodes",
             "max_tests",
             "precision",
+            "detail",
         ]),
         "graph_diff" => Some(&[
             "base_ref",

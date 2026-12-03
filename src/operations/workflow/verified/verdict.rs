@@ -137,4 +137,20 @@ fn assess_tests(tests: &TestEvidence, limitations: &mut Vec<String>) {
     } else if !tests.suggested.is_empty() {
         limitations.push("affected tests were identified but not executed".to_owned());
     }
+    if tests.value["selection"]["unconfirmed_symbols_total"]
+        .as_u64()
+        .unwrap_or(0)
+        > 0
+    {
+        limitations
+            .push("some changed symbols have no static call path from a test suite".to_owned());
+    }
+    if tests.value["selection"]["unresolved_scope_total"]
+        .as_u64()
+        .unwrap_or(0)
+        > 0
+        || tests.value["selection"]["reason"] == "candidate_revision_unavailable"
+    {
+        limitations.push("part of the change could not be analyzed for test selection".to_owned());
+    }
 }
