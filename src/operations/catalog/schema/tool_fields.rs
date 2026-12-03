@@ -209,6 +209,7 @@ pub(super) fn source_and_api_fields(tool: &str) -> Option<&'static [&'static str
             "include_classified",
             "include_tests",
             "response_detail",
+            "token_budget",
         ]),
         _ => None,
     }

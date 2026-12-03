@@ -6,6 +6,14 @@ use weavatrix_rust::{Weavatrix, tools};
 
 #[test]
 fn a_trace_budget_keeps_the_handler_and_connected_call_rows() {
+    let definition = tools::catalog()
+        .into_iter()
+        .find(|tool| tool.name == "trace_endpoint")
+        .unwrap();
+    assert_eq!(
+        definition.input_schema["properties"]["token_budget"]["type"],
+        "integer"
+    );
     let fixture = Fixture::new();
     let mut source = "import express from 'express';\nconst app = express();\n\
         app.get('/pipeline', run);\nfunction run() { return step0(); }\n"
