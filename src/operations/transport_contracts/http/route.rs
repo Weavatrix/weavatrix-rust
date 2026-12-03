@@ -77,6 +77,60 @@ fn is_parameter(segment: &str) -> bool {
     segment.starts_with([':', '{', '[', '<']) || segment.contains('$')
 }
 
+/// Route precedence and whether an unknown single segment would need to
+/// equal a particular literal. A possible literal match can shadow a proven
+/// parameter match, so the caller must consider both.
+pub(in crate::operations) fn test_route(
+    path: &str,
+    route: &str,
+    dynamic: char,
+) -> Option<(Vec<u8>, bool)> {
+    if path.ends_with('/') != route.ends_with('/') {
+        return None;
+    }
+    let mut literals = route.split('/').filter(|segment| !segment.is_empty());
+    let mut proven = route.split('/').all(|segment| {
+        if !is_parameter(segment) {
+            return true;
+        }
+        let name = segment.strip_prefix(':').or_else(|| {
+            segment
+                .strip_prefix('{')
+                .and_then(|value| value.strip_suffix('}'))
+        });
+        name.is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
+    });
+    let segments = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            let expected = literals.next();
+            if !segment.starts_with(dynamic) {
+                return Segment::Static(segment.to_owned());
+            }
+            if let Some(literal) =
+                expected.filter(|part| !is_parameter(part) && !part.starts_with('*'))
+            {
+                proven = false;
+                return Segment::Static(literal.to_owned());
+            }
+            Segment::Dynamic
+        })
+        .collect();
+    let url = ClientUrl {
+        base_prefix: false,
+        segments,
+        trailing_slash: path.ends_with('/'),
+    };
+    match_route(&url, route)?;
+    Some((specificity(route), proven))
+}
+
 /// Router precedence key: per segment, a literal (0) beats a parameter (1),
 /// which beats a wildcard (2). Among routes that all accept one URL, the
 /// smallest key is the route a router picks.

@@ -1,5 +1,5 @@
 use super::dispatch::{Evidence, Need, Proof, Step};
-use super::{PlanBounds, Suite, SymbolChange, Witness, is_test_only, summary};
+use super::{PlanBounds, Suite, SymbolChange, Witness, http, is_test_only, summary};
 use crate::operations::{health::is_test_suite, node_path};
 use std::collections::{BTreeMap, BTreeSet};
 use weavatrix_graph::{EdgeKind, Graph, NodeIndex};
@@ -18,9 +18,9 @@ pub(super) fn witnesses<'graph>(
     seed: &SymbolChange,
     bounds: PlanBounds,
     live_files: &BTreeSet<&str>,
-    suites: &mut BTreeMap<&'graph str, Suite>,
+    suites: &mut BTreeMap<&'graph str, Suite<'graph>>,
     limits: &mut BTreeSet<&'static str>,
-    evidence: &mut Evidence<'_>,
+    (evidence, http): (&mut Evidence<'_>, &mut http::Evidence<'_, 'graph>),
 ) -> bool {
     let Some(start) = graph.node_index(&seed.id) else {
         return false;
@@ -40,6 +40,16 @@ pub(super) fn witnesses<'graph>(
         let index = visit.position.0;
         let depth = visit.depth;
         let pending = visit.position.1.clone();
+        if pending.is_empty()
+            && let Some(requests) = http.at(index, limits)
+        {
+            witnessed |= attach_http(
+                requests,
+                live_files,
+                suites,
+                &witness(graph, seed, current, &visits),
+            );
+        }
         if depth > 0
             && pending.is_empty()
             && let Some(file) = test_file(graph, index).filter(|path| live_files.contains(*path))
@@ -50,13 +60,7 @@ pub(super) fn witnesses<'graph>(
                 .as_ref()
                 .is_none_or(|w| depth + 1 < w.chain.len())
             {
-                let (chain, dispatch) = explanation(graph, current, &visits);
-                suite.witness = Some(Witness {
-                    symbol: summary(seed, Some(graph)),
-                    chain,
-                    historical: seed.use_baseline,
-                    dispatch,
-                });
+                suite.witness = Some(witness(graph, seed, current, &visits));
             }
             witnessed = true;
         } else {
@@ -100,6 +104,33 @@ pub(super) fn witnesses<'graph>(
         current += 1;
     }
     witnessed
+}
+
+fn attach_http<'graph>(
+    requests: &BTreeMap<&'graph str, http::Proof<'graph>>,
+    live_files: &BTreeSet<&str>,
+    suites: &mut BTreeMap<&'graph str, Suite<'graph>>,
+    witness: &Witness,
+) -> bool {
+    let mut found = false;
+    for (&file, proof) in requests
+        .iter()
+        .filter(|(file, _)| live_files.contains(**file))
+    {
+        suites.entry(file).or_default().http.add(proof, witness);
+        found = true;
+    }
+    found
+}
+
+fn witness(graph: &Graph, seed: &SymbolChange, current: usize, visits: &[Visit]) -> Witness {
+    let (chain, dispatch) = explanation(graph, current, visits);
+    Witness {
+        symbol: summary(seed, Some(graph)),
+        chain,
+        historical: seed.use_baseline,
+        dispatch,
+    }
 }
 
 fn test_file(graph: &Graph, index: NodeIndex) -> Option<&str> {

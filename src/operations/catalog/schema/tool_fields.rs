@@ -80,6 +80,7 @@ pub(super) fn change_fields(tool: &str) -> Option<&'static [&'static str]> {
             "max_changed_symbols",
             "include_line_shifts",
             "response_detail",
+            "token_budget",
         ]),
         "git_history" => Some(&[
             "revision",

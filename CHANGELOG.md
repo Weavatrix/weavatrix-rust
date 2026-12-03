@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 2.17.23 - 2026-12-03
+
+- Follow JavaScript and TypeScript test requests through HTTP helpers to an
+  exact served route, its handler, and changed backend declarations.
+  Both test plans show the client call sites and the server registration.
+- Enforce `change_impact` token budgets, preserving edited symbols, production
+  dependents, their listed witnesses, and counts when trimming is needed.
+
 ## 2.17.22 - 2026-12-03
 
 - Test plans verify the argument at a dispatcher call site and follow it

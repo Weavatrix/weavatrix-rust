@@ -1,6 +1,6 @@
 //! Exact reads of a string option from a literal object, with its default.
 
-use super::source::Source;
+use super::Source;
 use std::ops::Range;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]

@@ -2,14 +2,13 @@
 
 mod branches;
 mod object;
-mod source;
 
 use super::super::revisions::RevisionText;
+use super::source::Source;
 use crate::engine::RepositoryState;
 use crate::operations::node_path;
 use branches::Branch;
 use serde::Serialize;
-use source::Source;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Range;

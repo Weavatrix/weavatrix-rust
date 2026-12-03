@@ -61,6 +61,8 @@ mod typed;
 #[path = "matching/typed_matching.rs"]
 mod typed_matching;
 
+pub(in crate::operations) use http_route::test_route;
+
 use amqp::detect_amqp;
 use arguments::{
     DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, DEFAULT_MAX_OBSERVATIONS, DEFAULT_PER_CONTRACT,

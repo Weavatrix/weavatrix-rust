@@ -97,7 +97,12 @@ fn honoured() -> Vec<&'static str> {
         "trace_endpoint",
     ];
     if cfg!(feature = "git") {
-        names.extend(["git_history", "git_read_blob", "graph_diff"]);
+        names.extend([
+            "change_impact",
+            "git_history",
+            "git_read_blob",
+            "graph_diff",
+        ]);
     }
     if cfg!(feature = "search") {
         names.push("search_code");

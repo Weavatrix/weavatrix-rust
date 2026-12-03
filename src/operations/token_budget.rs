@@ -19,6 +19,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
         (true, true) => &[
             "context_bundle",
             "architecture_inventory",
+            "change_impact",
             "ci_restrictions",
             "git_history",
             "git_read_blob",
@@ -40,6 +41,7 @@ pub(crate) fn honoured() -> &'static [&'static str] {
         (false, true) => &[
             "context_bundle",
             "architecture_inventory",
+            "change_impact",
             "ci_restrictions",
             "git_history",
             "git_read_blob",

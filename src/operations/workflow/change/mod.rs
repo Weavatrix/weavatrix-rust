@@ -3,6 +3,7 @@ use crate::operations::{optional_str, optional_u64};
 use blazingly_json::{Value, json};
 use weavatrix_graph::Graph;
 
+mod budget;
 mod files;
 mod kind;
 mod present;
@@ -26,6 +27,7 @@ pub(super) const CHANGE_IMPACT_KEYS: &[&str] = &[
     "max_changed_symbols",
     "include_line_shifts",
     "response_detail",
+    "token_budget",
 ];
 
 pub(super) use files::{explicit_changed_files, worktree_changes};
@@ -39,6 +41,7 @@ pub(in crate::operations) fn change_impact(
     crate::operations::reject_unknown_arguments("change_impact", args, CHANGE_IMPACT_KEYS)?;
     let mut report = change_impact_unchecked(state, args)?;
     present::bound(&mut report, args)?;
+    budget::apply(&mut report, args)?;
     Ok(report)
 }
 

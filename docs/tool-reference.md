@@ -67,6 +67,10 @@ schemas are authoritative.
   finished; `evidence_completeness` is `INCOMPLETE` when a seed is missing,
   the walk was capped, or the requested baseline is unavailable. A missing
   file node is not proof of no dependents. File-level fallback is `coarse`.
+  `token_budget` fits the top-level answer. It trims Git and documentation rows
+  first, then favours changed symbols and close production dependents with
+  their witnesses. Totals and omission counts describe the trimmed lists.
+  A budget below the minimum reply is a caller error.
   Impacted nodes are id, label, kind, language, and span. `changed_symbols`
   lists at most `max_changed_symbols` (default 25), walked edits first;
   `changed_symbols_total` and `change_counts` count all of them, and a
@@ -119,6 +123,12 @@ schemas are authoritative.
   An indexed string option with a literal default can be proved from the
   argument's object fields. `dispatch` gives each key's source location.
   Unresolved keys are reported in `limits`.
+  `http_witnesses` follows supported JavaScript and TypeScript `fetch` wrappers.
+  It shows the client call sites, method, registered route, handler and
+  changed declarations reached from that handler. A computed parameter is
+  marked `parameterized`. The chain uses the same revision as its change.
+  Supported origins are explicit loopback URLs or a loopback server imported
+  by the test harness.
   The default `detail: "candidates"` keeps the wider file-based candidates.
 - `search_code`, `read_source`: bounded search and verified excerpts; both
   accept `token_budget`, as do `context_bundle`, `query_graph`, `trace_endpoint`,

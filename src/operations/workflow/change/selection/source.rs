@@ -99,7 +99,7 @@ impl Source {
         }
     }
 
-    fn arguments(&self, open: usize) -> Option<Vec<Range<usize>>> {
+    pub(super) fn arguments(&self, open: usize) -> Option<Vec<Range<usize>>> {
         let close = self.close(open)?;
         let mut start = open + 1;
         let mut elements = Vec::new();

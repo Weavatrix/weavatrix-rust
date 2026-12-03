@@ -1,7 +1,7 @@
 //! Literal-key branches with token bounds. Default and guarded patterns
 //! cannot establish a key and are reported as unresolved.
 
-use super::{object, source::Source};
+use super::{Source, object};
 use std::ops::Range;
 
 pub(super) struct Branch {
